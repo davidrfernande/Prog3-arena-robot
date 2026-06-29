@@ -1,6 +1,7 @@
 package org.example.api;
 
 import com.google.gson.Gson;
+import org.example.dto.PerceptionResponse;
 
 import java.io.IOException;
 import java.net.URI;
@@ -39,8 +40,14 @@ public class ArenaClient {
         return send(request);
     }
 
-    // Pede ao servidor a percecao atual do robo.
-    public String perceive(String roomId, String robotId) throws IOException, InterruptedException {
+    // Pede ao servidor a percecao atual e transforma o JSON em objeto Java.
+    public PerceptionResponse perceive(String roomId, String robotId) throws IOException, InterruptedException {
+        String json = perceiveRaw(roomId, robotId);
+        return gson.fromJson(json, PerceptionResponse.class);
+    }
+
+    // Pede a percecao em texto bruto, util para debug.
+    public String perceiveRaw(String roomId, String robotId) throws IOException, InterruptedException {
         String url = BASE_URL + "/arena/" + encode(roomId)
                 + "/perceive/" + encode(robotId);
 

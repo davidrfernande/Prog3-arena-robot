@@ -20,6 +20,7 @@ public class MapaMemoria {
     private final Map<Coordenada, Integer> visitasPorCoordenada = new HashMap<>();
     private final Set<Coordenada> paredesConhecidas = new HashSet<>();
     private final Set<Coordenada> cofresFalhados = new HashSet<>();
+    private final Map<Coordenada, Integer> bloqueiosSuspeitos = new HashMap<>();
     private final Deque<Coordenada> historicoRecente = new ArrayDeque<>();
     private final Deque<String> historicoAcoes = new ArrayDeque<>();
     private Coordenada origemTentativaMovimento;
@@ -121,12 +122,17 @@ public class MapaMemoria {
         }
 
         if (atual.equals(origemTentativaMovimento)) {
-            paredesConhecidas.add(destinoTentativaMovimento);
-            System.out.println("Movimento bloqueado. Nova parede memorizada em ("
-                    + destinoTentativaMovimento.getX()
-                    + ","
-                    + destinoTentativaMovimento.getY()
-                    + ").");
+            int tentativasBloqueadas = bloqueiosSuspeitos.merge(destinoTentativaMovimento, 1, Integer::sum);
+            if (tentativasBloqueadas >= 2) {
+                paredesConhecidas.add(destinoTentativaMovimento);
+                System.out.println("Movimento bloqueado repetidamente. Nova parede memorizada em ("
+                        + destinoTentativaMovimento.getX()
+                        + ","
+                        + destinoTentativaMovimento.getY()
+                        + ").");
+            }
+        } else {
+            bloqueiosSuspeitos.remove(destinoTentativaMovimento);
         }
 
         origemTentativaMovimento = null;
@@ -136,9 +142,9 @@ public class MapaMemoria {
     private Coordenada calcularDestino(Coordenada origem, String acao) {
         switch (acao) {
             case "MOVER_NORTE":
-                return new Coordenada(origem.getX(), origem.getY() + 1);
-            case "MOVER_SUL":
                 return new Coordenada(origem.getX(), origem.getY() - 1);
+            case "MOVER_SUL":
+                return new Coordenada(origem.getX(), origem.getY() + 1);
             case "MOVER_ESTE":
                 return new Coordenada(origem.getX() + 1, origem.getY());
             case "MOVER_OESTE":

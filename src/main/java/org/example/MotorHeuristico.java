@@ -13,8 +13,8 @@ public class MotorHeuristico {
     private static final int LIMITE_BATERIA_BAIXA = 35;
 
     private static final List<Movimento> MOVIMENTOS = List.of(
-            new Movimento("MOVER_NORTE", 0, 1),
-            new Movimento("MOVER_SUL", 0, -1),
+            new Movimento("MOVER_NORTE", 0, -1),
+            new Movimento("MOVER_SUL", 0, 1),
             new Movimento("MOVER_ESTE", 1, 0),
             new Movimento("MOVER_OESTE", -1, 0)
     );
@@ -123,7 +123,7 @@ public class MotorHeuristico {
         }
 
         if (distanciaDestino < distanciaAtual) {
-            return 75 - distanciaDestino * 6;
+            return Math.max(20, 75 - distanciaDestino * 6);
         }
 
         return 0;

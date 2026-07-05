@@ -85,7 +85,7 @@ public class AgenteExplorador {
                 mostrarResumo(percepcao);
 
                 VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
-                if (cofreAtual != null && temDesafio(cofreAtual)) {
+                if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
                     tentarAbrirCofre(cofreAtual);
                 } else {
                     mover(percepcao);

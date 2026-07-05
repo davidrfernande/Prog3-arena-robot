@@ -87,6 +87,9 @@ public class AgenteExplorador {
                 VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
                 if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
                     tentarAbrirCofre(cofreAtual);
+                    if (mapaMemoria.cofreNaBlacklist(cofreAtual)) {
+                        mover(percepcao);
+                    }
                 } else {
                     mover(percepcao);
                 }
@@ -109,12 +112,13 @@ public class AgenteExplorador {
 
     private void tentarAbrirCofre(VaultInfo cofre) {
         if (mapaMemoria.cofreNaBlacklist(cofre)) {
-            System.out.println("Cofre ja falhado nesta posicao. A ignorar.");
+            System.out.println("Cofre excedeu o limite de tentativas. A procurar energia.");
             return;
         }
 
         try {
-            RespostaRAG resposta = motorRAG.responder(cofre.terminal_desafio);
+            int tentativa = mapaMemoria.tentativasFalhadasCofre(cofre) + 1;
+            RespostaRAG resposta = motorRAG.responder(cofre.terminal_desafio, tentativa);
             if (resposta == null || resposta.codigo().isBlank()) {
                 System.out.println("Nao foi possivel calcular codigo para o cofre.");
                 mapaMemoria.adicionarCofreFalhado(cofre);
@@ -122,17 +126,60 @@ public class AgenteExplorador {
             }
 
             System.out.println("A tentar abrir cofre com codigo: " + resposta.codigo());
-            System.out.println(arenaClient.unlock(
+            System.out.println("Tentativa " + tentativa
+                    + "/6 neste cofre. Chunks usados: " + resposta.chunksUsados()
+                    + " Similaridade melhor chunk: " + String.format("%.4f", resposta.similaridade()));
+            String respostaUnlock = arenaClient.unlock(
                     roomId,
                     robotId,
                     resposta.codigo(),
                     resposta.chunkUsado(),
                     resposta.respostaBruta()
-            ));
+            );
+            System.out.println(respostaUnlock);
+            if (!desbloqueioBemSucedido(respostaUnlock)) {
+                System.out.println("Codigo recusado pelo cofre.");
+                mapaMemoria.adicionarCofreFalhado(cofre);
+            } else {
+                mapaMemoria.marcarCofreAberto(cofre);
+            }
         } catch (Exception e) {
             System.out.println("Falha ao abrir cofre: " + e.getMessage());
             mapaMemoria.adicionarCofreFalhado(cofre);
         }
+    }
+
+    static boolean desbloqueioBemSucedido(String respostaUnlock) {
+        if (respostaUnlock == null || respostaUnlock.isBlank()) {
+            return false;
+        }
+
+        String resposta = respostaUnlock.toLowerCase();
+        if (resposta.contains("\"success\":false")
+                || resposta.contains("\"sucesso\":false")
+                || resposta.contains("\"ok\":false")
+                || resposta.contains("incorrect")
+                || resposta.contains("wrong")
+                || resposta.contains("errado")
+                || resposta.contains("invalido")
+                || resposta.contains("inválido")
+                || resposta.contains("falh")
+                || resposta.contains("erro")
+                || resposta.contains("denied")) {
+            return false;
+        }
+
+        return resposta.contains("\"success\":true")
+                || resposta.contains("\"sucesso\":true")
+                || resposta.contains("\"ok\":true")
+                || resposta.contains("success")
+                || resposta.contains("sucesso")
+                || resposta.contains("desbloqueado")
+                || resposta.contains("aberto")
+                || resposta.contains("unlocked")
+                || resposta.contains("opened")
+                || resposta.contains("correct")
+                || resposta.contains("correto");
     }
 
     private void mover(PerceptionResponse percepcao) throws Exception {

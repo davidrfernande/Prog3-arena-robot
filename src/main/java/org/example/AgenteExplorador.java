@@ -144,6 +144,7 @@ public class AgenteExplorador {
 
         System.out.println("Acao escolhida: " + acao);
         System.out.println(arenaClient.sendAction(roomId, robotId, acao));
+        mapaMemoria.registrarTentativaMovimento(percepcao, acao);
     }
 
     private void mostrarResumo(PerceptionResponse percepcao) {

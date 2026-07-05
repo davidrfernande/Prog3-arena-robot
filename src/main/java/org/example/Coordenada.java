@@ -15,6 +15,18 @@ public class Coordenada {
         return new Coordenada((int) Math.round(x), (int) Math.round(y));
     }
 
+    public int getX() {
+        return x;
+    }
+
+    public int getY() {
+        return y;
+    }
+
+    public int distanciaA(Coordenada outra) {
+        return Math.abs(x - outra.x) + Math.abs(y - outra.y);
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

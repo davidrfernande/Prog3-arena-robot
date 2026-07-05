@@ -9,12 +9,21 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Set;
 
 public class MapaMemoria {
+    private static final int LIMITE_HISTORICO_RECENTE = 8;
+    private static final int LIMITE_HISTORICO_ACOES = 6;
+
     private final Map<Coordenada, Integer> visitasPorCoordenada = new HashMap<>();
     private final Set<Coordenada> paredesConhecidas = new HashSet<>();
     private final Set<Coordenada> cofresFalhados = new HashSet<>();
+    private final Deque<Coordenada> historicoRecente = new ArrayDeque<>();
+    private final Deque<String> historicoAcoes = new ArrayDeque<>();
+    private Coordenada origemTentativaMovimento;
+    private Coordenada destinoTentativaMovimento;
 
     public void atualizar(PerceptionResponse percepcao) {
         if (percepcao == null || percepcao.o_meu_estado == null) {
@@ -22,7 +31,13 @@ public class MapaMemoria {
         }
 
         Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
+        aprenderComTentativaAnterior(atual);
+
         visitasPorCoordenada.merge(atual, 1, Integer::sum);
+        historicoRecente.addLast(atual);
+        while (historicoRecente.size() > LIMITE_HISTORICO_RECENTE) {
+            historicoRecente.removeFirst();
+        }
 
         for (ArenaObject objeto : listaSegura(percepcao.objetos_fixos)) {
             paredesConhecidas.add(Coordenada.de(objeto.x, objeto.y));
@@ -35,6 +50,38 @@ public class MapaMemoria {
 
     public int visitasEm(int x, int y) {
         return visitasPorCoordenada.getOrDefault(new Coordenada(x, y), 0);
+    }
+
+    public int visitasEm(Coordenada coordenada) {
+        return visitasPorCoordenada.getOrDefault(coordenada, 0);
+    }
+
+    public boolean visitadaRecentemente(Coordenada coordenada) {
+        return historicoRecente.contains(coordenada);
+    }
+
+    public void registrarTentativaMovimento(PerceptionResponse percepcao, String acao) {
+        if (percepcao == null || percepcao.o_meu_estado == null || acao == null) {
+            return;
+        }
+
+        origemTentativaMovimento = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
+        destinoTentativaMovimento = calcularDestino(origemTentativaMovimento, acao);
+
+        historicoAcoes.addLast(acao);
+        while (historicoAcoes.size() > LIMITE_HISTORICO_ACOES) {
+            historicoAcoes.removeFirst();
+        }
+    }
+
+    public int repeticoesRecentes(String acao) {
+        int repeticoes = 0;
+        for (String acaoRecente : historicoAcoes) {
+            if (acao.equals(acaoRecente)) {
+                repeticoes++;
+            }
+        }
+        return repeticoes;
     }
 
     public int visitasNaPosicaoAtual(PerceptionResponse percepcao) {
@@ -62,6 +109,43 @@ public class MapaMemoria {
 
     public boolean cofreNaBlacklist(VaultInfo cofre) {
         return cofresFalhados.contains(Coordenada.de(cofre.x, cofre.y));
+    }
+
+    public boolean cofreNaBlacklist(Coordenada coordenada) {
+        return cofresFalhados.contains(coordenada);
+    }
+
+    private void aprenderComTentativaAnterior(Coordenada atual) {
+        if (origemTentativaMovimento == null || destinoTentativaMovimento == null) {
+            return;
+        }
+
+        if (atual.equals(origemTentativaMovimento)) {
+            paredesConhecidas.add(destinoTentativaMovimento);
+            System.out.println("Movimento bloqueado. Nova parede memorizada em ("
+                    + destinoTentativaMovimento.getX()
+                    + ","
+                    + destinoTentativaMovimento.getY()
+                    + ").");
+        }
+
+        origemTentativaMovimento = null;
+        destinoTentativaMovimento = null;
+    }
+
+    private Coordenada calcularDestino(Coordenada origem, String acao) {
+        switch (acao) {
+            case "MOVER_NORTE":
+                return new Coordenada(origem.getX(), origem.getY() + 1);
+            case "MOVER_SUL":
+                return new Coordenada(origem.getX(), origem.getY() - 1);
+            case "MOVER_ESTE":
+                return new Coordenada(origem.getX() + 1, origem.getY());
+            case "MOVER_OESTE":
+                return new Coordenada(origem.getX() - 1, origem.getY());
+            default:
+                return origem;
+        }
     }
 
     private <T> List<T> listaSegura(List<T> lista) {

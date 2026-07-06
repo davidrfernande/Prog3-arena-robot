@@ -7,6 +7,7 @@ import org.example.dto.VaultInfo;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -215,6 +216,35 @@ class MotorHeuristicoTest {
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
         assertFalse("MOVER_OESTE".equals(movimento));
+    }
+
+    @Test
+    void emBatalhaFogeDeInimigoPertoComMaisEnergia() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 80);
+        percepcao.outros_robots = Map.of("inimigo", estado(1, 0, 130));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertTrue(List.of("MOVER_NORTE", "MOVER_SUL", "MOVER_OESTE").contains(movimento));
+        assertFalse("MOVER_ESTE".equals(movimento));
+    }
+
+    @Test
+    void emBatalhaAproximaSeDeInimigoPertoComMenosEnergia() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 160);
+        percepcao.outros_robots = Map.of("inimigo", estado(2, 0, 80));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_ESTE", movimento);
     }
 
     private RobotState estado(double x, double y, int energia) {

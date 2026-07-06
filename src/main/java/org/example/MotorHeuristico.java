@@ -20,6 +20,10 @@ public class MotorHeuristico {
     private static final int ENERGIA_RECUPERADA_POR_RECURSO = 50;
     private static final int LIMITE_BATERIA_RECOLHER_RECURSO = 155;
     private static final int DISTANCIA_RECURSO_OPORTUNISTA = 4;
+    private static final int DISTANCIA_INIMIGO_PERIGOSO = 3;
+    private static final int DISTANCIA_INIMIGO_ATACAVEL = 4;
+    private static final int VANTAGEM_ENERGIA_INIMIGO = 20;
+    private static final int VANTAGEM_ENERGIA_PROPRIA = 25;
 
     private static final List<Movimento> MOVIMENTOS = List.of(
             new Movimento("MOVER_NORTE", 0, -1),
@@ -29,6 +33,10 @@ public class MotorHeuristico {
     );
 
     public String decidirMovimento(PerceptionResponse percepcao, MapaMemoria memoria) {
+        return decidirMovimento(percepcao, memoria, false);
+    }
+
+    public String decidirMovimento(PerceptionResponse percepcao, MapaMemoria memoria, boolean modoBatalha) {
         if (percepcao == null || percepcao.o_meu_estado == null) {
             return null;
         }
@@ -37,6 +45,13 @@ public class MotorHeuristico {
         int xAtual = (int) Math.round(estado.x);
         int yAtual = (int) Math.round(estado.y);
         Coordenada atual = new Coordenada(xAtual, yAtual);
+
+        if (modoBatalha) {
+            String movimentoBatalha = decidirMovimentoBatalha(percepcao, memoria, atual);
+            if (movimentoBatalha != null) {
+                return movimentoBatalha;
+            }
+        }
 
         String movimentoDireto = movimentoDiretoParaAlvo(percepcao, memoria, atual);
         if (movimentoDireto != null) {
@@ -58,6 +73,82 @@ public class MotorHeuristico {
                 .max(Comparator.comparingInt(CandidatoMovimento::pontuacao))
                 .map(candidato -> candidato.movimento.acao)
                 .orElse(null);
+    }
+
+    private String decidirMovimentoBatalha(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
+        RobotState inimigo = inimigoMaisProximo(percepcao, atual);
+        if (inimigo == null) {
+            return null;
+        }
+
+        Coordenada posicaoInimigo = Coordenada.de(inimigo.x, inimigo.y);
+        int distancia = atual.distanciaA(posicaoInimigo);
+        int minhaEnergia = percepcao.o_meu_estado.energia;
+
+        if (distancia <= DISTANCIA_INIMIGO_PERIGOSO
+                && inimigo.energia > minhaEnergia + VANTAGEM_ENERGIA_INIMIGO) {
+            return movimentoQueMaximizaDistancia(memoria, atual, posicaoInimigo);
+        }
+
+        if (distancia <= DISTANCIA_INIMIGO_ATACAVEL
+                && minhaEnergia > inimigo.energia + VANTAGEM_ENERGIA_PROPRIA) {
+            return movimentoQueMinimizaDistancia(memoria, atual, posicaoInimigo);
+        }
+
+        return null;
+    }
+
+    private RobotState inimigoMaisProximo(PerceptionResponse percepcao, Coordenada atual) {
+        if (percepcao.outros_robots == null || percepcao.outros_robots.isEmpty()) {
+            return null;
+        }
+
+        return percepcao.outros_robots.values().stream()
+                .filter(inimigo -> inimigo != null)
+                .min(Comparator.comparingInt(inimigo -> atual.distanciaA(Coordenada.de(inimigo.x, inimigo.y))))
+                .orElse(null);
+    }
+
+    private String movimentoQueMaximizaDistancia(
+            MapaMemoria memoria,
+            Coordenada atual,
+            Coordenada posicaoInimigo
+    ) {
+        return movimentosValidos(memoria, atual).stream()
+                .max(Comparator
+                        .comparingInt((Movimento movimento) ->
+                                calcularDestino(atual, movimento.acao).distanciaA(posicaoInimigo))
+                        .thenComparingInt(movimento ->
+                                -memoria.visitasEm(calcularDestino(atual, movimento.acao))))
+                .map(movimento -> movimento.acao)
+                .orElse(null);
+    }
+
+    private String movimentoQueMinimizaDistancia(
+            MapaMemoria memoria,
+            Coordenada atual,
+            Coordenada posicaoInimigo
+    ) {
+        return movimentosValidos(memoria, atual).stream()
+                .min(Comparator
+                        .comparingInt((Movimento movimento) ->
+                                calcularDestino(atual, movimento.acao).distanciaA(posicaoInimigo))
+                        .thenComparingInt(movimento ->
+                                memoria.visitasEm(calcularDestino(atual, movimento.acao))))
+                .map(movimento -> movimento.acao)
+                .orElse(null);
+    }
+
+    private List<Movimento> movimentosValidos(MapaMemoria memoria, Coordenada atual) {
+        List<Movimento> movimentosValidos = new ArrayList<>();
+        for (Movimento movimento : MOVIMENTOS) {
+            Coordenada destino = calcularDestino(atual, movimento.acao);
+            if (!memoria.existeParedeEm(destino.getX(), destino.getY())) {
+                movimentosValidos.add(movimento);
+            }
+        }
+
+        return movimentosValidos;
     }
 
     private String movimentoDiretoParaAlvo(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {

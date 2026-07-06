@@ -18,14 +18,20 @@ public class AgenteExplorador {
     private final MotorRAG motorRAG;
     private final String roomId;
     private final String robotId;
+    private final boolean modoBatalha;
 
     public AgenteExplorador(String roomId, String robotId) {
+        this(roomId, robotId, false);
+    }
+
+    public AgenteExplorador(String roomId, String robotId, boolean modoBatalha) {
         this.arenaClient = new ArenaClient();
         this.motorHeuristico = new MotorHeuristico();
         this.mapaMemoria = new MapaMemoria();
         this.motorRAG = new MotorRAG();
         this.roomId = roomId;
         this.robotId = robotId;
+        this.modoBatalha = modoBatalha;
     }
 
     public void iniciar() {
@@ -55,7 +61,8 @@ public class AgenteExplorador {
     }
 
     private void executarLoopPrincipal() {
-        System.out.println("A iniciar ciclo Sense -> Think -> Act.");
+        System.out.println("A iniciar ciclo Sense -> Think -> Act."
+                + " Modo: " + (modoBatalha ? "Battle Royale" : "Missao"));
 
         while (!Thread.currentThread().isInterrupted()) {
             try {
@@ -183,7 +190,7 @@ public class AgenteExplorador {
     }
 
     private void mover(PerceptionResponse percepcao) throws Exception {
-        String acao = motorHeuristico.decidirMovimento(percepcao, mapaMemoria);
+        String acao = motorHeuristico.decidirMovimento(percepcao, mapaMemoria, modoBatalha);
         if (acao == null) {
             System.out.println("Sem movimento valido neste ciclo.");
             return;

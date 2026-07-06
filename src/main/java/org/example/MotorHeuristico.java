@@ -90,7 +90,7 @@ public class MotorHeuristico {
         }
 
         Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
-        InimigoDetectado inimigo = inimigoMaisProximo(percepcao, atual);
+        InimigoDetectado inimigo = inimigoMaisProximo(percepcao, memoria, atual);
         if (inimigo == null) {
             memorizarInimigos(percepcao);
             return null;
@@ -173,7 +173,11 @@ public class MotorHeuristico {
                 && distancia <= DISTANCIA_INIMIGO_ATACAVEL;
     }
 
-    private InimigoDetectado inimigoMaisProximo(PerceptionResponse percepcao, Coordenada atual) {
+    private InimigoDetectado inimigoMaisProximo(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual
+    ) {
         if (percepcao.outros_robots == null || percepcao.outros_robots.isEmpty()) {
             return null;
         }
@@ -181,6 +185,7 @@ public class MotorHeuristico {
         return percepcao.outros_robots.entrySet().stream()
                 .filter(entry -> entry.getValue() != null)
                 .map(entry -> criarInimigoDetectado(entry.getKey(), entry.getValue()))
+                .filter(inimigo -> memoria.alvoVisivel(atual, inimigo.posicaoAtual))
                 .min(Comparator.comparingInt(inimigo -> atual.distanciaA(inimigo.posicaoAtual)))
                 .orElse(null);
     }
@@ -595,6 +600,7 @@ public class MotorHeuristico {
     ) {
         VaultInfo cofreAbertoMaisProximo = listaSegura(percepcao.cofres_no_mundo).stream()
                 .filter(cofre -> memoria.cofreAberto(Coordenada.de(cofre.x, cofre.y)))
+                .filter(cofre -> memoria.alvoVisivel(atual, Coordenada.de(cofre.x, cofre.y)))
                 .min(Comparator.comparingInt(cofre ->
                         atual.distanciaA(Coordenada.de(cofre.x, cofre.y))))
                 .orElse(null);
@@ -733,6 +739,7 @@ public class MotorHeuristico {
             Coordenada atual
     ) {
         return listaSegura(percepcao.recursos_no_mundo).stream()
+                .filter(recurso -> memoria.alvoVisivel(atual, Coordenada.de(recurso.x, recurso.y)))
                 .min(Comparator.comparingInt(recurso -> atual.distanciaA(Coordenada.de(recurso.x, recurso.y))))
                 .orElse(null);
     }
@@ -744,6 +751,7 @@ public class MotorHeuristico {
     ) {
         return listaSegura(percepcao.cofres_no_mundo).stream()
                 .filter(cofre -> !memoria.cofreResolvido(Coordenada.de(cofre.x, cofre.y)))
+                .filter(cofre -> memoria.alvoVisivel(atual, Coordenada.de(cofre.x, cofre.y)))
                 .min(Comparator.comparingInt(cofre -> atual.distanciaA(Coordenada.de(cofre.x, cofre.y))))
                 .orElse(null);
     }

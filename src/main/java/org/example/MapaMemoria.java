@@ -14,6 +14,7 @@ import java.util.Deque;
 import java.util.Set;
 
 public class MapaMemoria {
+    private static final double RAIO_RADAR = 4.5;
     private static final int LIMITE_HISTORICO_RECENTE = 8;
     private static final int LIMITE_HISTORICO_ACOES = 6;
     private static final int MAX_TENTATIVAS_COFRE = 1;
@@ -52,12 +53,55 @@ public class MapaMemoria {
         return paredesConhecidas.contains(new Coordenada(x, y));
     }
 
+    public boolean alvoVisivel(Coordenada origem, Coordenada alvo) {
+        return dentroDoRaioRadar(origem, alvo) && temLinhaDeVisao(origem, alvo);
+    }
+
+    public boolean dentroDoRaioRadar(Coordenada origem, Coordenada alvo) {
+        int dx = alvo.getX() - origem.getX();
+        int dy = alvo.getY() - origem.getY();
+        return Math.sqrt(dx * dx + dy * dy) <= RAIO_RADAR;
+    }
+
+    public boolean temLinhaDeVisao(Coordenada origem, Coordenada alvo) {
+        if (origem.equals(alvo)) {
+            return true;
+        }
+
+        int dx = alvo.getX() - origem.getX();
+        int dy = alvo.getY() - origem.getY();
+        int passos = Math.max(Math.abs(dx), Math.abs(dy)) * 4;
+        if (passos == 0) {
+            return true;
+        }
+
+        for (int i = 1; i < passos; i++) {
+            double t = i / (double) passos;
+            int x = (int) Math.round(origem.getX() + dx * t);
+            int y = (int) Math.round(origem.getY() + dy * t);
+            Coordenada ponto = new Coordenada(x, y);
+            if (!ponto.equals(origem) && !ponto.equals(alvo) && paredesConhecidas.contains(ponto)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public int visitasEm(int x, int y) {
         return visitasPorCoordenada.getOrDefault(new Coordenada(x, y), 0);
     }
 
     public int visitasEm(Coordenada coordenada) {
         return visitasPorCoordenada.getOrDefault(coordenada, 0);
+    }
+
+    public Map<Coordenada, Integer> visitasConhecidas() {
+        return Map.copyOf(visitasPorCoordenada);
+    }
+
+    public Set<Coordenada> paredesConhecidas() {
+        return Set.copyOf(paredesConhecidas);
     }
 
     public boolean visitadaRecentemente(Coordenada coordenada) {

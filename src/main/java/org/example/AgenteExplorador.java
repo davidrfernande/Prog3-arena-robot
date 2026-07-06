@@ -16,6 +16,7 @@ public class AgenteExplorador {
     private final MotorHeuristico motorHeuristico;
     private final MapaMemoria mapaMemoria;
     private final MotorRAG motorRAG;
+    private final PainelMapaCalor painelMapaCalor;
     private final String roomId;
     private final String robotId;
     private final boolean modoBatalha;
@@ -29,12 +30,14 @@ public class AgenteExplorador {
         this.motorHeuristico = new MotorHeuristico();
         this.mapaMemoria = new MapaMemoria();
         this.motorRAG = new MotorRAG();
+        this.painelMapaCalor = new PainelMapaCalor(mapaMemoria);
         this.roomId = roomId;
         this.robotId = robotId;
         this.modoBatalha = modoBatalha;
     }
 
     public void iniciar() {
+        painelMapaCalor.mostrar();
         registarRobo();
         prepararManualTecnico();
         executarLoopPrincipal();
@@ -91,6 +94,7 @@ public class AgenteExplorador {
                 }
 
                 mapaMemoria.atualizar(percepcao);
+                painelMapaCalor.atualizar(percepcao);
                 mostrarResumo(percepcao);
 
                 String acaoCombate = acaoCombatePrioritaria(percepcao);

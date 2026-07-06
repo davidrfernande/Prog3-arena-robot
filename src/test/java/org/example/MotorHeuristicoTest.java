@@ -121,6 +121,42 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void respeitaRaioMaximoDoRadar() {
+        MapaMemoria memoria = new MapaMemoria();
+
+        assertTrue(memoria.dentroDoRaioRadar(new Coordenada(0, 0), new Coordenada(4, 2)));
+        assertFalse(memoria.dentroDoRaioRadar(new Coordenada(0, 0), new Coordenada(5, 0)));
+    }
+
+    @Test
+    void paredeBloqueiaLinhaDeVisaoDoRadar() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 80);
+        percepcao.objetos_fixos = List.of(objeto(1, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        assertFalse(memoria.temLinhaDeVisao(new Coordenada(0, 0), new Coordenada(2, 0)));
+        assertTrue(memoria.temLinhaDeVisao(new Coordenada(0, 0), new Coordenada(0, 2)));
+    }
+
+    @Test
+    void ignoraCofreAtrasDeParedeAoEscolherAlvo() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 80);
+        percepcao.objetos_fixos = List.of(objeto(1, 0));
+        percepcao.cofres_no_mundo = List.of(cofre(2, 0), cofre(-3, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
     void contornaParedeParaChegarAoRecurso() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 20);

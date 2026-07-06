@@ -16,7 +16,9 @@ import java.util.Queue;
 import java.util.Set;
 
 public class MotorHeuristico {
-    private static final int LIMITE_BATERIA_BAIXA = 35;
+    private static final int LIMITE_BATERIA_CRITICA = 45;
+    private static final int LIMITE_BATERIA_RECOLHER_RECURSO = 155;
+    private static final int DISTANCIA_RECURSO_OPORTUNISTA = 4;
 
     private static final List<Movimento> MOVIMENTOS = List.of(
             new Movimento("MOVER_NORTE", 0, -1),
@@ -63,12 +65,17 @@ public class MotorHeuristico {
             return null;
         }
 
-        return primeiroPassoPara(percepcao, memoria, atual, alvo);
+        String acao = primeiroPassoPara(percepcao, memoria, atual, alvo);
+        if (deveEvitarMovimentoDireto(memoria, atual, alvo, acao)) {
+            return null;
+        }
+
+        return acao;
     }
 
     private Coordenada escolherAlvoVisivel(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
-        ArenaObject recurso = encontrarRecursoMaisProximo(percepcao, atual);
-        if (memoria.devePriorizarRecurso() || bateriaBaixa(percepcao)) {
+        ArenaObject recurso = encontrarRecursoMaisProximo(percepcao, memoria, atual);
+        if (deveRecolherRecurso(percepcao, memoria, atual, recurso)) {
             return recurso == null ? null : Coordenada.de(recurso.x, recurso.y);
         }
 
@@ -78,6 +85,23 @@ public class MotorHeuristico {
         }
 
         return recurso == null ? null : Coordenada.de(recurso.x, recurso.y);
+    }
+
+    private boolean deveRecolherRecurso(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual,
+            ArenaObject recurso
+    ) {
+        if (recurso == null) {
+            return false;
+        }
+
+        int energia = percepcao.o_meu_estado.energia;
+        int distancia = atual.distanciaA(Coordenada.de(recurso.x, recurso.y));
+        return memoria.devePriorizarRecurso()
+                || energia <= LIMITE_BATERIA_RECOLHER_RECURSO
+                || (energia < 195 && distancia <= DISTANCIA_RECURSO_OPORTUNISTA);
     }
 
     private String primeiroPassoPara(
@@ -224,6 +248,25 @@ public class MotorHeuristico {
         return pontuacao;
     }
 
+    private boolean deveEvitarMovimentoDireto(
+            MapaMemoria memoria,
+            Coordenada atual,
+            Coordenada alvo,
+            String acao
+    ) {
+        if (acao == null) {
+            return false;
+        }
+
+        Coordenada destino = calcularDestino(atual, acao);
+        if (destino.equals(alvo)) {
+            return false;
+        }
+
+        return memoria.visitadaRecentemente(destino)
+                || movimentoInverso(acao, memoria.ultimaAcao());
+    }
+
     private int pontuarAfastamentoCofreAberto(
             PerceptionResponse percepcao,
             MapaMemoria memoria,
@@ -284,11 +327,11 @@ public class MotorHeuristico {
             Coordenada atual,
             Coordenada destino
     ) {
-        if (!bateriaBaixa(percepcao) && !memoria.devePriorizarRecurso()) {
+        ArenaObject recursoMaisProximo = encontrarRecursoMaisProximo(percepcao, memoria, atual);
+        if (!deveRecolherRecurso(percepcao, memoria, atual, recursoMaisProximo)) {
             return 0;
         }
 
-        ArenaObject recursoMaisProximo = encontrarRecursoMaisProximo(percepcao, atual);
         if (recursoMaisProximo == null) {
             return 0;
         }
@@ -315,7 +358,7 @@ public class MotorHeuristico {
             Coordenada atual,
             Coordenada destino
     ) {
-        if (bateriaBaixa(percepcao) || memoria.devePriorizarRecurso()) {
+        if (bateriaCritica(percepcao) || memoria.devePriorizarRecurso()) {
             return 0;
         }
 
@@ -339,8 +382,8 @@ public class MotorHeuristico {
         return 0;
     }
 
-    private boolean bateriaBaixa(PerceptionResponse percepcao) {
-        return percepcao.o_meu_estado.energia <= LIMITE_BATERIA_BAIXA;
+    private boolean bateriaCritica(PerceptionResponse percepcao) {
+        return percepcao.o_meu_estado.energia <= LIMITE_BATERIA_CRITICA;
     }
 
     private boolean movimentoInverso(String acao, String ultimaAcao) {
@@ -354,10 +397,28 @@ public class MotorHeuristico {
                 || ("MOVER_OESTE".equals(acao) && "MOVER_ESTE".equals(ultimaAcao));
     }
 
-    private ArenaObject encontrarRecursoMaisProximo(PerceptionResponse percepcao, Coordenada atual) {
+    private Coordenada calcularDestino(Coordenada origem, String acao) {
+        switch (acao) {
+            case "MOVER_NORTE":
+                return new Coordenada(origem.getX(), origem.getY() - 1);
+            case "MOVER_SUL":
+                return new Coordenada(origem.getX(), origem.getY() + 1);
+            case "MOVER_ESTE":
+                return new Coordenada(origem.getX() + 1, origem.getY());
+            case "MOVER_OESTE":
+                return new Coordenada(origem.getX() - 1, origem.getY());
+            default:
+                return origem;
+        }
+    }
+
+    private ArenaObject encontrarRecursoMaisProximo(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual
+    ) {
         return listaSegura(percepcao.recursos_no_mundo).stream()
-                .min(Comparator.comparingInt(recurso ->
-                        atual.distanciaA(Coordenada.de(recurso.x, recurso.y))))
+                .min(Comparator.comparingInt(recurso -> atual.distanciaA(Coordenada.de(recurso.x, recurso.y))))
                 .orElse(null);
     }
 
@@ -368,8 +429,7 @@ public class MotorHeuristico {
     ) {
         return listaSegura(percepcao.cofres_no_mundo).stream()
                 .filter(cofre -> !memoria.cofreResolvido(Coordenada.de(cofre.x, cofre.y)))
-                .min(Comparator.comparingInt(cofre ->
-                        atual.distanciaA(Coordenada.de(cofre.x, cofre.y))))
+                .min(Comparator.comparingInt(cofre -> atual.distanciaA(Coordenada.de(cofre.x, cofre.y))))
                 .orElse(null);
     }
 

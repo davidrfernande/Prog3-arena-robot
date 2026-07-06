@@ -32,7 +32,7 @@ class MotorHeuristicoTest {
 
         MapaMemoria memoria = new MapaMemoria();
         memoria.atualizar(percepcao);
-        registarFalhas(memoria, cofre, 6);
+        registarFalhas(memoria, cofre, 1);
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
@@ -40,7 +40,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void aindaNaoPriorizaRecursoAntesDaSextaFalha() {
+    void priorizaRecursoLogoDepoisDaPrimeiraFalha() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
         percepcao.recursos_no_mundo = List.of(objeto(1, 0));
@@ -49,14 +49,14 @@ class MotorHeuristicoTest {
 
         MapaMemoria memoria = new MapaMemoria();
         memoria.atualizar(percepcao);
-        registarFalhas(memoria, cofreFalhado, 5);
+        registarFalhas(memoria, cofreFalhado, 1);
 
-        assertFalse(memoria.cofreNaBlacklist(cofreFalhado));
-        assertFalse(memoria.devePriorizarRecurso());
+        assertTrue(memoria.cofreNaBlacklist(cofreFalhado));
+        assertTrue(memoria.devePriorizarRecurso());
     }
 
     @Test
-    void procuraRecursoDepoisDeSeisFalhasNoCofre() {
+    void procuraRecursoDepoisDaPrimeiraFalhaNoCofre() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
         percepcao.recursos_no_mundo = List.of(objeto(1, 0));
@@ -67,7 +67,7 @@ class MotorHeuristicoTest {
 
         MapaMemoria memoria = new MapaMemoria();
         memoria.atualizar(percepcao);
-        registarFalhas(memoria, cofreFalhado, 6);
+        registarFalhas(memoria, cofreFalhado, 1);
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
@@ -83,7 +83,7 @@ class MotorHeuristicoTest {
         percepcao.recursos_no_mundo = List.of(objeto(0, 0));
 
         MapaMemoria memoria = new MapaMemoria();
-        registarFalhas(memoria, cofre(1, 0), 6);
+        registarFalhas(memoria, cofre(1, 0), 1);
         memoria.atualizar(percepcao);
 
         assertFalse(memoria.devePriorizarRecurso());
@@ -147,6 +147,55 @@ class MotorHeuristicoTest {
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
         assertEquals("MOVER_NORTE", movimento);
+    }
+
+    @Test
+    void recolheRecursoPertoAntesDeFicarCritico() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 170);
+        percepcao.recursos_no_mundo = List.of(objeto(2, 0));
+        percepcao.cofres_no_mundo = List.of(cofre(0, 3));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void comEnergiaMediaPriorizaRecursoMesmoComCofreVisivel() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 150);
+        percepcao.recursos_no_mundo = List.of(objeto(1, 0));
+        percepcao.cofres_no_mundo = List.of(cofre(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void evitaVoltarImediatamenteQuandoAlvoAindaEstaLonge() {
+        PerceptionResponse anterior = new PerceptionResponse();
+        anterior.o_meu_estado = estado(0, 0, 80);
+
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(1, 0, 80);
+        percepcao.cofres_no_mundo = List.of(cofre(-2, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(anterior);
+        memoria.registrarTentativaMovimento(anterior, "MOVER_ESTE");
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertFalse("MOVER_OESTE".equals(movimento));
     }
 
     private RobotState estado(double x, double y, int energia) {

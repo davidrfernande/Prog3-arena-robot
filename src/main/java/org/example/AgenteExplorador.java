@@ -8,7 +8,9 @@ import org.example.rag.MotorRAG;
 import org.example.rag.RespostaRAG;
 
 public class AgenteExplorador {
-    private static final long LOOP_DELAY_MS = 400L;
+    private static final long LOOP_DELAY_MS = 650L;
+    private static final long LOBBY_DELAY_MS = 1_000L;
+    private static final long FLOOD_DELAY_MS = 5_500L;
 
     private final ArenaClient arenaClient;
     private final MotorHeuristico motorHeuristico;
@@ -71,7 +73,7 @@ public class AgenteExplorador {
 
                 if (!percepcao.game_started) {
                     System.out.println("Jogo ainda nao iniciou. A aguardar...");
-                    dormir();
+                    dormir(LOBBY_DELAY_MS);
                     continue;
                 }
 
@@ -87,9 +89,6 @@ public class AgenteExplorador {
                 VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
                 if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
                     tentarAbrirCofre(cofreAtual);
-                    if (mapaMemoria.cofreNaBlacklist(cofreAtual)) {
-                        mover(percepcao);
-                    }
                 } else {
                     mover(percepcao);
                 }
@@ -118,7 +117,8 @@ public class AgenteExplorador {
 
         try {
             int tentativa = mapaMemoria.tentativasFalhadasCofre(cofre) + 1;
-            RespostaRAG resposta = motorRAG.responder(cofre.terminal_desafio, tentativa);
+            System.out.println("Desafio do cofre " + cofre.id + ": " + cofre.terminal_desafio);
+            RespostaRAG resposta = motorRAG.responder(cofre.terminal_desafio, cofre.id, tentativa);
             if (resposta == null || resposta.codigo().isBlank()) {
                 System.out.println("Nao foi possivel calcular codigo para o cofre.");
                 mapaMemoria.adicionarCofreFalhado(cofre);
@@ -127,7 +127,7 @@ public class AgenteExplorador {
 
             System.out.println("A tentar abrir cofre com codigo: " + resposta.codigo());
             System.out.println("Tentativa " + tentativa
-                    + "/6 neste cofre. Chunks usados: " + resposta.chunksUsados()
+                    + "/1 neste cofre. Chunks usados: " + resposta.chunksUsados()
                     + " Similaridade melhor chunk: " + String.format("%.4f", resposta.similaridade()));
             String respostaUnlock = arenaClient.unlock(
                     roomId,
@@ -190,8 +190,26 @@ public class AgenteExplorador {
         }
 
         System.out.println("Acao escolhida: " + acao);
-        System.out.println(arenaClient.sendAction(roomId, robotId, acao));
+        String respostaAcao = arenaClient.sendAction(roomId, robotId, acao);
+        System.out.println(respostaAcao);
+        if (respostaIndicaFlood(respostaAcao)) {
+            System.out.println("Flood detetado pela Arena. A aguardar antes de nova acao.");
+            dormir(FLOOD_DELAY_MS);
+            return;
+        }
+
         mapaMemoria.registrarTentativaMovimento(percepcao, acao);
+    }
+
+    private boolean respostaIndicaFlood(String respostaAcao) {
+        if (respostaAcao == null || respostaAcao.isBlank()) {
+            return false;
+        }
+
+        String resposta = respostaAcao.toLowerCase();
+        return resposta.contains("flood")
+                || resposta.contains("bloqueio ativo")
+                || resposta.contains("aguarde");
     }
 
     private void mostrarResumo(PerceptionResponse percepcao) {
@@ -206,8 +224,12 @@ public class AgenteExplorador {
     }
 
     private void dormir() {
+        dormir(LOOP_DELAY_MS);
+    }
+
+    private void dormir(long millis) {
         try {
-            Thread.sleep(LOOP_DELAY_MS);
+            Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

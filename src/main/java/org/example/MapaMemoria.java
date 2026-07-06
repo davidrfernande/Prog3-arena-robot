@@ -16,7 +16,7 @@ import java.util.Set;
 public class MapaMemoria {
     private static final int LIMITE_HISTORICO_RECENTE = 8;
     private static final int LIMITE_HISTORICO_ACOES = 6;
-    private static final int MAX_TENTATIVAS_COFRE = 6;
+    private static final int MAX_TENTATIVAS_COFRE = 1;
 
     private final Map<Coordenada, Integer> visitasPorCoordenada = new HashMap<>();
     private final Set<Coordenada> paredesConhecidas = new HashSet<>();
@@ -130,8 +130,7 @@ public class MapaMemoria {
         if (tentativas >= MAX_TENTATIVAS_COFRE) {
             cofresFalhados.add(coordenada);
             procurarRecursoAposCofreFalhado = true;
-            System.out.println("Cofre falhou " + tentativas
-                    + " vezes. A procurar uma bola de energia antes de continuar.");
+            System.out.println("Cofre falhou na primeira tentativa e foi colocado na blacklist.");
         } else {
             System.out.println("Tentativa falhada no cofre (" + tentativas
                     + "/" + MAX_TENTATIVAS_COFRE + ").");

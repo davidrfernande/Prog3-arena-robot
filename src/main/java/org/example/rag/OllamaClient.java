@@ -12,9 +12,13 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 public class OllamaClient {
-    private static final String BASE_URL = "http://localhost:11434";
-    private static final String EMBEDDING_MODEL = "nomic-embed-text";
-    private static final String GENERATION_MODEL = "qwen2.5-coder:0.5b-instruct-q4_K_M";
+    private static final String BASE_URL = configuracao("OLLAMA_BASE_URL", "ollama.baseUrl", "http://localhost:11434");
+    private static final String EMBEDDING_MODEL = configuracao("OLLAMA_EMBEDDING_MODEL", "ollama.embeddingModel", "nomic-embed-text");
+    private static final String GENERATION_MODEL = configuracao(
+            "OLLAMA_GENERATION_MODEL",
+            "ollama.generationModel",
+            "qwen2.5-coder:0.5b-instruct-q4_K_M"
+    );
 
     private final HttpClient httpClient;
     private final Gson gson;
@@ -41,17 +45,37 @@ public class OllamaClient {
     }
 
     public String gerarResposta(String prompt) throws IOException, InterruptedException {
+        JsonObject systemMessage = new JsonObject();
+        systemMessage.addProperty("role", "system");
+        systemMessage.addProperty("content", """
+                Es um especialista a resolver cofres da Arena 3D.
+                Usa apenas o contexto fornecido pelo utilizador.
+                Se precisares de aplicar uma regra do contexto, aplica-a.
+                Responde apenas com JSON valido, sem markdown e sem explicacoes: {"codigo":"CHAVE_AQUI"}
+                """);
+
+        JsonObject userMessage = new JsonObject();
+        userMessage.addProperty("role", "user");
+        userMessage.addProperty("content", prompt);
+
+        JsonArray messages = new JsonArray();
+        messages.add(systemMessage);
+        messages.add(userMessage);
+
         JsonObject options = new JsonObject();
         options.addProperty("temperature", 0.0);
+        options.addProperty("top_p", 0.1);
+        options.addProperty("num_ctx", 4096);
+        options.addProperty("num_predict", 80);
 
         JsonObject payload = new JsonObject();
         payload.addProperty("model", GENERATION_MODEL);
-        payload.addProperty("prompt", prompt);
+        payload.add("messages", messages);
         payload.addProperty("stream", false);
         payload.add("options", options);
 
-        JsonObject response = enviarJson("/api/generate", payload, Duration.ofSeconds(30));
-        return response.get("response").getAsString();
+        JsonObject response = enviarJson("/api/chat", payload, Duration.ofSeconds(45));
+        return response.getAsJsonObject("message").get("content").getAsString();
     }
 
     private JsonObject enviarJson(String path, JsonObject payload, Duration timeout)
@@ -68,5 +92,19 @@ public class OllamaClient {
             throw new IOException("Erro no Ollama. Status: " + response.statusCode() + " Body: " + response.body());
         }
         return gson.fromJson(response.body(), JsonObject.class);
+    }
+
+    private static String configuracao(String envName, String propertyName, String defaultValue) {
+        String propertyValue = System.getProperty(propertyName);
+        if (propertyValue != null && !propertyValue.isBlank()) {
+            return propertyValue.trim();
+        }
+
+        String envValue = System.getenv(envName);
+        if (envValue != null && !envValue.isBlank()) {
+            return envValue.trim();
+        }
+
+        return defaultValue;
     }
 }

@@ -2,7 +2,10 @@ package org.example.rag;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.text.Normalizer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,6 +19,10 @@ public class MotorRAG {
             "(?i)\"codigo\"\\s*:\\s*\"?([A-Za-z0-9_\\-]+)\"?"
     );
     private static final Pattern TOKEN_CODIGO = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_\\-]{1,}");
+    private static final Pattern LINHA_CODIGO = Pattern.compile(
+            "(?i)(?:codigo|chave|key|code|senha|password|resposta)\\s*[:=\\-]\\s*([A-Za-z0-9_\\-]+)"
+    );
+    private static final Pattern CODIGO_MANUAL = Pattern.compile("\\b[A-Z0-9]{2,}(?:-[A-Z0-9]{1,})+\\b");
 
     private final OllamaClient ollamaClient;
     private final List<DocumentoVetorial> documentos;
@@ -38,11 +45,16 @@ public class MotorRAG {
     }
 
     public RespostaRAG responder(String desafio, int tentativa) throws Exception {
+        return responder(desafio, "", tentativa);
+    }
+
+    public RespostaRAG responder(String desafio, String pistaTerminal, int tentativa) throws Exception {
         if (documentos.isEmpty()) {
             return null;
         }
 
-        double[] vetorDesafio = ollamaClient.gerarEmbedding(desafio);
+        String consulta = montarConsulta(desafio, pistaTerminal);
+        double[] vetorDesafio = ollamaClient.gerarEmbedding(consulta);
         List<DocumentoPontuado> documentosRelevantes = selecionarDocumentosRelevantes(
                 vetorDesafio,
                 chunksPorTentativa(tentativa)
@@ -53,9 +65,28 @@ public class MotorRAG {
         }
 
         String contexto = montarContexto(documentosRelevantes);
-        String prompt = criarPrompt(contexto, desafio, tentativa);
+        String codigoDireto = extrairCodigoDoContextoRelacionado(consulta, contexto);
+        if (!codigoDireto.isBlank()) {
+            DocumentoPontuado melhorDocumento = documentosRelevantes.get(0);
+            return new RespostaRAG(
+                    codigoDireto,
+                    contexto,
+                    "Codigo extraido diretamente do manual com a consulta: " + consulta,
+                    melhorDocumento.similaridade,
+                    documentosRelevantes.size()
+            );
+        }
+
+        String prompt = criarPrompt(contexto, desafio, pistaTerminal, tentativa);
         String respostaBruta = ollamaClient.gerarResposta(prompt);
         String codigo = extrairCodigo(respostaBruta);
+        if (codigoPareceSerEcoDoDesafio(codigo, desafio)) {
+            String codigoDoContexto = extrairCodigoDoContextoRelacionado(consulta, contexto);
+            if (!codigoDoContexto.isBlank()) {
+                codigo = codigoDoContexto;
+                respostaBruta = respostaBruta + "\n[Codigo corrigido pelo contexto: " + codigoDoContexto + "]";
+            }
+        }
         DocumentoPontuado melhorDocumento = documentosRelevantes.get(0);
         return new RespostaRAG(
                 codigo,
@@ -68,6 +99,20 @@ public class MotorRAG {
 
     public int totalDocumentos() {
         return documentos.size();
+    }
+
+    private String montarConsulta(String desafio, String pistaTerminal) {
+        StringBuilder consulta = new StringBuilder();
+        if (pistaTerminal != null && !pistaTerminal.isBlank()) {
+            consulta.append(pistaTerminal.trim());
+        }
+        if (desafio != null && !desafio.isBlank()) {
+            if (consulta.length() > 0) {
+                consulta.append('\n');
+            }
+            consulta.append(desafio.trim());
+        }
+        return consulta.toString();
     }
 
     static List<String> dividirEmChunks(String manual) {
@@ -131,16 +176,16 @@ public class MotorRAG {
                 .toList();
     }
 
-    private int chunksPorTentativa(int tentativa) {
+    static int chunksPorTentativa(int tentativa) {
         if (tentativa <= 1) {
-            return 3;
+            return 7;
         }
 
         if (tentativa <= 3) {
-            return 5;
+            return 9;
         }
 
-        return 7;
+        return 12;
     }
 
     private String montarContexto(List<DocumentoPontuado> documentosRelevantes) {
@@ -160,28 +205,149 @@ public class MotorRAG {
         return contexto.toString();
     }
 
-    private String criarPrompt(String contexto, String desafio, int tentativa) {
-        String instrucaoTentativa = tentativa >= 4
-                ? "Se a chave nao estiver explicita, infere a resposta aplicando as regras do contexto."
-                : "Se a chave estiver explicita no contexto, extrai exatamente essa chave.";
-
+    private String criarPrompt(String contexto, String desafio, String pistaTerminal, int tentativa) {
         return """
-                <|im_start|>system
-                Es um extrator de chaves para cofres.
-                Usa apenas o contexto fornecido.
-                %s
-                Responde apenas em JSON valido, sem markdown e sem explicacoes:
-                {"codigo":"CHAVE_AQUI"}
-                <|im_end|>
-                <|im_start|>user
                 Contexto:
+                %s
+
+                Pista do terminal:
                 %s
 
                 Pergunta do terminal:
                 %s
-                <|im_end|>
-                <|im_start|>assistant
-                """.formatted(instrucaoTentativa, contexto, desafio);
+
+                Tarefa:
+                1. Identifica no contexto a regra, entrada ou chave relacionada com a pergunta.
+                2. Se a pergunta mencionar um nome de protocolo, enigma ou desafio, nao devolvas esse nome como codigo.
+                3. Se a chave estiver explicita, copia-a exatamente.
+                4. Se a chave tiver de ser calculada, calcula-a agora usando apenas o contexto.
+                5. Devolve apenas JSON valido neste formato: {"codigo":"CHAVE_AQUI"}
+
+                Tentativa atual: %d
+                """.formatted(contexto, pistaTerminal, desafio, tentativa);
+    }
+
+    static boolean codigoPareceSerEcoDoDesafio(String codigo, String desafio) {
+        if (codigo == null || codigo.isBlank() || desafio == null || desafio.isBlank()) {
+            return false;
+        }
+
+        String codigoNormalizado = normalizar(codigo);
+        Matcher matcher = TOKEN_CODIGO.matcher(desafio);
+        while (matcher.find()) {
+            if (codigoNormalizado.equals(normalizar(matcher.group()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String extrairCodigoDoContextoRelacionado(String desafio, String contexto) {
+        if (desafio == null || desafio.isBlank() || contexto == null || contexto.isBlank()) {
+            return "";
+        }
+
+        Set<String> termosDesafio = termosRelevantes(desafio);
+        String melhorCodigo = "";
+        int melhorPontuacao = 0;
+
+        for (String linha : contexto.split("\\R")) {
+            String linhaLimpa = linha.trim();
+            if (linhaLimpa.isBlank()) {
+                continue;
+            }
+
+            int pontuacao = pontuarLinha(linhaLimpa, termosDesafio);
+            if (pontuacao <= 0) {
+                continue;
+            }
+
+            String codigo = extrairCodigoExplicito(linhaLimpa);
+            if (codigo.isBlank()) {
+                continue;
+            }
+
+            if (pontuacao > melhorPontuacao) {
+                melhorPontuacao = pontuacao;
+                melhorCodigo = codigo;
+            }
+        }
+
+        return melhorCodigo;
+    }
+
+    private static String extrairCodigoExplicito(String linha) {
+        Matcher codigo = LINHA_CODIGO.matcher(linha);
+        if (codigo.find()) {
+            return codigo.group(1).trim();
+        }
+
+        Matcher codigoManual = CODIGO_MANUAL.matcher(linha);
+        if (codigoManual.find()) {
+            return codigoManual.group().trim();
+        }
+
+        int separador = Math.max(linha.indexOf("->"), linha.indexOf("=>"));
+        if (separador >= 0) {
+            String depoisDoSeparador = linha.substring(separador + 2);
+            Matcher token = TOKEN_CODIGO.matcher(depoisDoSeparador);
+            if (token.find()) {
+                return token.group().trim();
+            }
+        }
+
+        return "";
+    }
+
+    private static int pontuarLinha(String linha, Set<String> termosDesafio) {
+        String linhaNormalizada = normalizar(linha);
+        int pontuacao = 0;
+        for (String termo : termosDesafio) {
+            if (linhaNormalizada.contains(termo)) {
+                pontuacao += termo.contains("-") ? 4 : 1;
+            }
+        }
+        if (LINHA_CODIGO.matcher(linha).find()) {
+            pontuacao += 3;
+        }
+        if (linha.contains("->") || linha.contains("=>")) {
+            pontuacao += 2;
+        }
+        return pontuacao;
+    }
+
+    private static Set<String> termosRelevantes(String texto) {
+        Set<String> termos = new LinkedHashSet<>();
+        Matcher matcher = TOKEN_CODIGO.matcher(texto);
+        while (matcher.find()) {
+            String termo = normalizar(matcher.group());
+            if (termo.length() >= 4 && !palavraComum(termo)) {
+                termos.add(termo);
+            }
+            for (String parte : termo.split("[^a-z0-9]+")) {
+                if (parte.length() >= 4 && !palavraComum(parte)) {
+                    termos.add(parte);
+                }
+            }
+        }
+        return termos;
+    }
+
+    private static boolean palavraComum(String termo) {
+        return Set.of(
+                "qual", "codigo", "chave", "para", "cofre", "terminal", "desafio",
+                "resposta", "protocolo", "regra", "vault", "code", "key", "password"
+        ).contains(termo);
+    }
+
+    private static String normalizar(String valor) {
+        if (valor == null) {
+            return "";
+        }
+
+        String semAcentos = Normalizer.normalize(valor.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        return semAcentos.toLowerCase();
     }
 
     static double calcularSimilaridadeCosseno(double[] a, double[] b) {

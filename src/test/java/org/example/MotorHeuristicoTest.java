@@ -40,7 +40,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void priorizaRecursoLogoDepoisDaPrimeiraFalha() {
+    void colocaCofreNaBlacklistDepoisDaPrimeiraFalha() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
         percepcao.recursos_no_mundo = List.of(objeto(1, 0));
@@ -52,11 +52,10 @@ class MotorHeuristicoTest {
         registarFalhas(memoria, cofreFalhado, 1);
 
         assertTrue(memoria.cofreNaBlacklist(cofreFalhado));
-        assertTrue(memoria.devePriorizarRecurso());
     }
 
     @Test
-    void procuraRecursoDepoisDaPrimeiraFalhaNoCofre() {
+    void procuraOutroCofreDepoisDaPrimeiraFalhaNoCofre() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
         percepcao.recursos_no_mundo = List.of(objeto(1, 0));
@@ -72,21 +71,7 @@ class MotorHeuristicoTest {
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
         assertTrue(memoria.cofreNaBlacklist(cofreFalhado));
-        assertTrue(memoria.devePriorizarRecurso());
-        assertEquals("MOVER_ESTE", movimento);
-    }
-
-    @Test
-    void deixaDePriorizarRecursoDepoisDeAlcancarBolaDeEnergia() {
-        PerceptionResponse percepcao = new PerceptionResponse();
-        percepcao.o_meu_estado = estado(0, 0, 80);
-        percepcao.recursos_no_mundo = List.of(objeto(0, 0));
-
-        MapaMemoria memoria = new MapaMemoria();
-        registarFalhas(memoria, cofre(1, 0), 1);
-        memoria.atualizar(percepcao);
-
-        assertFalse(memoria.devePriorizarRecurso());
+        assertEquals("MOVER_NORTE", movimento);
     }
 
     @Test
@@ -150,7 +135,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void recolheRecursoPertoAntesDeFicarCritico() {
+    void priorizaCofreMesmoComRecursoPerto() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 170);
         percepcao.recursos_no_mundo = List.of(objeto(2, 0));
@@ -161,11 +146,11 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
-        assertEquals("MOVER_ESTE", movimento);
+        assertEquals("MOVER_SUL", movimento);
     }
 
     @Test
-    void comEnergiaMediaPriorizaRecursoMesmoComCofreVisivel() {
+    void comEnergiaMediaPriorizaCofreMesmoComRecursoVisivel() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 150);
         percepcao.recursos_no_mundo = List.of(objeto(1, 0));
@@ -176,7 +161,41 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
-        assertEquals("MOVER_ESTE", movimento);
+        assertEquals("MOVER_SUL", movimento);
+    }
+
+    @Test
+    void exploraCasaNovaAntesDeRecurso() {
+        PerceptionResponse anterior = new PerceptionResponse();
+        anterior.o_meu_estado = estado(1, 0, 120);
+
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 120);
+        percepcao.recursos_no_mundo = List.of(objeto(1, 0));
+        percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(anterior);
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
+    void ignoraRecursoQuandoEnergiaSeriaDesperdicada() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 240);
+        percepcao.recursos_no_mundo = List.of(objeto(1, 0));
+        percepcao.cofres_no_mundo = List.of(cofre(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_SUL", movimento);
     }
 
     @Test

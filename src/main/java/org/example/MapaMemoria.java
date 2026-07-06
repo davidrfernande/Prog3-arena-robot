@@ -26,7 +26,6 @@ public class MapaMemoria {
     private final Map<Coordenada, Integer> bloqueiosSuspeitos = new HashMap<>();
     private final Deque<Coordenada> historicoRecente = new ArrayDeque<>();
     private final Deque<String> historicoAcoes = new ArrayDeque<>();
-    private boolean procurarRecursoAposCofreFalhado;
     private Coordenada origemTentativaMovimento;
     private Coordenada destinoTentativaMovimento;
 
@@ -37,7 +36,6 @@ public class MapaMemoria {
 
         Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
         aprenderComTentativaAnterior(atual);
-        atualizarObjetivoEnergia(percepcao, atual);
 
         visitasPorCoordenada.merge(atual, 1, Integer::sum);
         historicoRecente.addLast(atual);
@@ -115,7 +113,6 @@ public class MapaMemoria {
         cofresAbertos.add(coordenada);
         cofresFalhados.remove(coordenada);
         tentativasFalhadasPorCofre.remove(coordenada);
-        procurarRecursoAposCofreFalhado = false;
         System.out.println("Cofre aberto memorizado em ("
                 + coordenada.getX()
                 + ","
@@ -129,7 +126,6 @@ public class MapaMemoria {
 
         if (tentativas >= MAX_TENTATIVAS_COFRE) {
             cofresFalhados.add(coordenada);
-            procurarRecursoAposCofreFalhado = true;
             System.out.println("Cofre falhou na primeira tentativa e foi colocado na blacklist.");
         } else {
             System.out.println("Tentativa falhada no cofre (" + tentativas
@@ -176,26 +172,8 @@ public class MapaMemoria {
         return maisProximo;
     }
 
-    public boolean devePriorizarRecurso() {
-        return procurarRecursoAposCofreFalhado;
-    }
-
     public int tentativasFalhadasCofre(VaultInfo cofre) {
         return tentativasFalhadasPorCofre.getOrDefault(Coordenada.de(cofre.x, cofre.y), 0);
-    }
-
-    private void atualizarObjetivoEnergia(PerceptionResponse percepcao, Coordenada atual) {
-        if (!procurarRecursoAposCofreFalhado) {
-            return;
-        }
-
-        for (ArenaObject recurso : listaSegura(percepcao.recursos_no_mundo)) {
-            if (atual.equals(Coordenada.de(recurso.x, recurso.y))) {
-                procurarRecursoAposCofreFalhado = false;
-                System.out.println("Recurso alcancado. A retomar procura por cofres.");
-                return;
-            }
-        }
     }
 
     private void aprenderComTentativaAnterior(Coordenada atual) {

@@ -16,7 +16,8 @@ import java.util.Queue;
 import java.util.Set;
 
 public class MotorHeuristico {
-    private static final int LIMITE_BATERIA_CRITICA = 45;
+    private static final int ENERGIA_MAXIMA = 250;
+    private static final int ENERGIA_RECUPERADA_POR_RECURSO = 50;
     private static final int LIMITE_BATERIA_RECOLHER_RECURSO = 155;
     private static final int DISTANCIA_RECURSO_OPORTUNISTA = 4;
 
@@ -74,17 +75,12 @@ public class MotorHeuristico {
     }
 
     private Coordenada escolherAlvoVisivel(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
-        ArenaObject recurso = encontrarRecursoMaisProximo(percepcao, memoria, atual);
-        if (deveRecolherRecurso(percepcao, memoria, atual, recurso)) {
-            return recurso == null ? null : Coordenada.de(recurso.x, recurso.y);
-        }
-
         VaultInfo cofre = encontrarCofreMaisProximo(percepcao, memoria, atual);
         if (cofre != null) {
             return Coordenada.de(cofre.x, cofre.y);
         }
 
-        return recurso == null ? null : Coordenada.de(recurso.x, recurso.y);
+        return null;
     }
 
     private boolean deveRecolherRecurso(
@@ -98,9 +94,12 @@ public class MotorHeuristico {
         }
 
         int energia = percepcao.o_meu_estado.energia;
+        if (!podeRecolherRecursoSemDesperdicio(energia)) {
+            return false;
+        }
+
         int distancia = atual.distanciaA(Coordenada.de(recurso.x, recurso.y));
-        return memoria.devePriorizarRecurso()
-                || energia <= LIMITE_BATERIA_RECOLHER_RECURSO
+        return energia <= LIMITE_BATERIA_RECOLHER_RECURSO
                 || (energia < 195 && distancia <= DISTANCIA_RECURSO_OPORTUNISTA);
     }
 
@@ -341,15 +340,14 @@ public class MotorHeuristico {
         int distanciaDestino = destino.distanciaA(recurso);
 
         if (distanciaDestino == 0) {
-            return memoria.devePriorizarRecurso() ? 240 : 160;
+            return 18;
         }
 
         if (distanciaDestino < distanciaAtual) {
-            int base = memoria.devePriorizarRecurso() ? 190 : 100;
-            return base - distanciaDestino * 8;
+            return Math.max(4, 16 - distanciaDestino * 4);
         }
 
-        return memoria.devePriorizarRecurso() ? -80 : -20;
+        return 0;
     }
 
     private int pontuarCofres(
@@ -358,10 +356,6 @@ public class MotorHeuristico {
             Coordenada atual,
             Coordenada destino
     ) {
-        if (bateriaCritica(percepcao) || memoria.devePriorizarRecurso()) {
-            return 0;
-        }
-
         VaultInfo cofreMaisProximo = encontrarCofreMaisProximo(percepcao, memoria, atual);
         if (cofreMaisProximo == null) {
             return 0;
@@ -382,8 +376,8 @@ public class MotorHeuristico {
         return 0;
     }
 
-    private boolean bateriaCritica(PerceptionResponse percepcao) {
-        return percepcao.o_meu_estado.energia <= LIMITE_BATERIA_CRITICA;
+    private boolean podeRecolherRecursoSemDesperdicio(int energia) {
+        return energia + ENERGIA_RECUPERADA_POR_RECURSO <= ENERGIA_MAXIMA;
     }
 
     private boolean movimentoInverso(String acao, String ultimaAcao) {

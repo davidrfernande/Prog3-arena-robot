@@ -111,7 +111,7 @@ public class AgenteExplorador {
 
     private void tentarAbrirCofre(VaultInfo cofre) {
         if (mapaMemoria.cofreNaBlacklist(cofre)) {
-            System.out.println("Cofre excedeu o limite de tentativas. A procurar energia.");
+            System.out.println("Cofre excedeu o limite de tentativas. A procurar outro cofre.");
             return;
         }
 

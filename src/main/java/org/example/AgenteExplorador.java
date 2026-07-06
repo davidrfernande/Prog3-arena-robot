@@ -214,6 +214,7 @@ public class AgenteExplorador {
         System.out.println("Acao escolhida: " + acao);
         String respostaAcao = arenaClient.sendAction(roomId, robotId, acao);
         System.out.println(respostaAcao);
+        motorHeuristico.registarResultadoAcao(acao, respostaAcao);
         if (respostaIndicaFlood(respostaAcao)) {
             System.out.println("Flood detetado pela Arena. A aguardar antes de nova acao.");
             dormir(FLOOD_DELAY_MS);

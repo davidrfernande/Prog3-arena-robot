@@ -249,6 +249,79 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void emBatalhaFogeEvitandoCantoSemSaida() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 70);
+        percepcao.outros_robots = Map.of("inimigo", estado(1, 0, 120));
+        percepcao.objetos_fixos = List.of(
+                objeto(0, -1),
+                objeto(-2, 0),
+                objeto(-1, -1),
+                objeto(-1, 1)
+        );
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_SUL", movimento);
+    }
+
+    @Test
+    void emBatalhaComPoucaEnergiaFogeEmDirecaoAoRecurso() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 50);
+        percepcao.outros_robots = Map.of("inimigo", estado(1, 0, 95));
+        percepcao.recursos_no_mundo = List.of(objeto(-1, 0));
+        percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
+    void emFimDeBatalhaComEnergiaBaixaEvitaConfrontoMesmoSemDesvantagemGrande() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 85);
+        percepcao.outros_robots = Map.of("inimigo", estado(2, 0, 90));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertTrue(List.of("MOVER_NORTE", "MOVER_SUL", "MOVER_OESTE").contains(movimento));
+        assertFalse("ATACAR".equals(movimento));
+        assertFalse("MOVER_ESTE".equals(movimento));
+    }
+
+    @Test
+    void emBatalhaEvitaRotaPrevistaDoInimigoAoFugir() {
+        PerceptionResponse percepcaoAnterior = new PerceptionResponse();
+        percepcaoAnterior.o_meu_estado = estado(0, 0, 40);
+        percepcaoAnterior.outros_robots = Map.of("inimigo", estado(0, 3, 90));
+
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 40);
+        percepcao.outros_robots = Map.of("inimigo", estado(0, 2, 90));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcaoAnterior);
+        MotorHeuristico motor = new MotorHeuristico();
+        motor.decidirMovimento(percepcaoAnterior, memoria, true);
+
+        memoria.atualizar(percepcao);
+        String movimento = motor.decidirMovimento(percepcao, memoria, true);
+
+        assertFalse("MOVER_SUL".equals(movimento));
+    }
+
+    @Test
     void emBatalhaAproximaSeDeInimigoPertoComMenosEnergia() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 160);
@@ -274,6 +347,24 @@ class MotorHeuristicoTest {
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
 
         assertEquals("ATACAR", movimento);
+    }
+
+    @Test
+    void emBatalhaDepoisDeAtaqueForaDeAlcanceAproximaAntesDeAtacarOutraVez() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 120);
+        percepcao.outros_robots = Map.of("inimigo", estado(2, 0, 100));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+        MotorHeuristico motor = new MotorHeuristico();
+
+        assertEquals("ATACAR", motor.decidirMovimento(percepcao, memoria, true));
+
+        motor.registarResultadoAcao("ATACAR", "{\"success\":false,\"message\":\"out of range\"}");
+        String movimento = motor.decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_ESTE", movimento);
     }
 
     @Test

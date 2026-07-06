@@ -22,8 +22,12 @@ public class MotorHeuristico {
     private static final int DISTANCIA_RECURSO_OPORTUNISTA = 4;
     private static final int DISTANCIA_INIMIGO_PERIGOSO = 3;
     private static final int DISTANCIA_INIMIGO_ATACAVEL = 4;
+    private static final int DISTANCIA_ATAQUE = 2;
+    private static final int ENERGIA_CRITICA_BATALHA = 45;
     private static final int VANTAGEM_ENERGIA_INIMIGO = 20;
     private static final int VANTAGEM_ENERGIA_PROPRIA = 25;
+    private static final int MARGEM_ATAQUE_SEGURO = 10;
+    private static final String ACAO_ATACAR = "ATACAR";
 
     private static final List<Movimento> MOVIMENTOS = List.of(
             new Movimento("MOVER_NORTE", 0, -1),
@@ -47,7 +51,7 @@ public class MotorHeuristico {
         Coordenada atual = new Coordenada(xAtual, yAtual);
 
         if (modoBatalha) {
-            String movimentoBatalha = decidirMovimentoBatalha(percepcao, memoria, atual);
+            String movimentoBatalha = decidirAcaoBatalha(percepcao, memoria);
             if (movimentoBatalha != null) {
                 return movimentoBatalha;
             }
@@ -75,7 +79,12 @@ public class MotorHeuristico {
                 .orElse(null);
     }
 
-    private String decidirMovimentoBatalha(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
+    public String decidirAcaoBatalha(PerceptionResponse percepcao, MapaMemoria memoria) {
+        if (percepcao == null || percepcao.o_meu_estado == null) {
+            return null;
+        }
+
+        Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
         RobotState inimigo = inimigoMaisProximo(percepcao, atual);
         if (inimigo == null) {
             return null;
@@ -86,16 +95,35 @@ public class MotorHeuristico {
         int minhaEnergia = percepcao.o_meu_estado.energia;
 
         if (distancia <= DISTANCIA_INIMIGO_PERIGOSO
-                && inimigo.energia > minhaEnergia + VANTAGEM_ENERGIA_INIMIGO) {
+                && deveFugir(minhaEnergia, inimigo.energia)) {
+            System.out.println("Combate: inimigo mais forte a distancia "
+                    + distancia
+                    + ". A fugir.");
             return movimentoQueMaximizaDistancia(memoria, atual, posicaoInimigo);
         }
 
+        if (distancia <= DISTANCIA_ATAQUE
+                && inimigo.energia <= minhaEnergia + MARGEM_ATAQUE_SEGURO) {
+            System.out.println("Combate: inimigo em alcance curto a distancia "
+                    + distancia
+                    + ". A atacar.");
+            return ACAO_ATACAR;
+        }
+
         if (distancia <= DISTANCIA_INIMIGO_ATACAVEL
-                && minhaEnergia > inimigo.energia + VANTAGEM_ENERGIA_PROPRIA) {
+                && minhaEnergia + MARGEM_ATAQUE_SEGURO >= inimigo.energia) {
+            System.out.println("Combate: inimigo favoravel a distancia "
+                    + distancia
+                    + ". A aproximar para atacar.");
             return movimentoQueMinimizaDistancia(memoria, atual, posicaoInimigo);
         }
 
         return null;
+    }
+
+    private boolean deveFugir(int minhaEnergia, int energiaInimigo) {
+        return energiaInimigo > minhaEnergia + VANTAGEM_ENERGIA_INIMIGO
+                || (minhaEnergia <= ENERGIA_CRITICA_BATALHA && energiaInimigo >= minhaEnergia);
     }
 
     private RobotState inimigoMaisProximo(PerceptionResponse percepcao, Coordenada atual) {

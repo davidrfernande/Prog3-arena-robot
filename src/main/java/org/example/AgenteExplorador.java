@@ -93,8 +93,11 @@ public class AgenteExplorador {
                 mapaMemoria.atualizar(percepcao);
                 mostrarResumo(percepcao);
 
+                String acaoCombate = acaoCombatePrioritaria(percepcao);
                 VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
-                if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
+                if (acaoCombate != null) {
+                    enviarAcao(percepcao, acaoCombate);
+                } else if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
                     tentarAbrirCofre(cofreAtual);
                 } else {
                     mover(percepcao);
@@ -190,12 +193,24 @@ public class AgenteExplorador {
     }
 
     private void mover(PerceptionResponse percepcao) throws Exception {
-        String acao = motorHeuristico.decidirMovimento(percepcao, mapaMemoria, modoBatalha);
+        String acao = motorHeuristico.decidirMovimento(percepcao, mapaMemoria, modoBatalhaAtivo(percepcao));
         if (acao == null) {
             System.out.println("Sem movimento valido neste ciclo.");
             return;
         }
 
+        enviarAcao(percepcao, acao);
+    }
+
+    private String acaoCombatePrioritaria(PerceptionResponse percepcao) {
+        if (!modoBatalhaAtivo(percepcao)) {
+            return null;
+        }
+
+        return motorHeuristico.decidirAcaoBatalha(percepcao, mapaMemoria);
+    }
+
+    private void enviarAcao(PerceptionResponse percepcao, String acao) throws Exception {
         System.out.println("Acao escolhida: " + acao);
         String respostaAcao = arenaClient.sendAction(roomId, robotId, acao);
         System.out.println(respostaAcao);
@@ -205,7 +220,9 @@ public class AgenteExplorador {
             return;
         }
 
-        mapaMemoria.registrarTentativaMovimento(percepcao, acao);
+        if (acaoEhMovimento(acao)) {
+            mapaMemoria.registrarTentativaMovimento(percepcao, acao);
+        }
     }
 
     private boolean respostaIndicaFlood(String respostaAcao) {
@@ -217,6 +234,28 @@ public class AgenteExplorador {
         return resposta.contains("flood")
                 || resposta.contains("bloqueio ativo")
                 || resposta.contains("aguarde");
+    }
+
+    private boolean acaoEhMovimento(String acao) {
+        return "MOVER_NORTE".equals(acao)
+                || "MOVER_SUL".equals(acao)
+                || "MOVER_ESTE".equals(acao)
+                || "MOVER_OESTE".equals(acao);
+    }
+
+    private boolean modoBatalhaAtivo(PerceptionResponse percepcao) {
+        if (modoBatalha) {
+            return true;
+        }
+
+        if (percepcao == null || percepcao.tipo_jogo == null) {
+            return false;
+        }
+
+        String tipoJogo = percepcao.tipo_jogo.toLowerCase();
+        return tipoJogo.contains("battle")
+                || tipoJogo.contains("batalha")
+                || tipoJogo.contains("royale");
     }
 
     private void mostrarResumo(PerceptionResponse percepcao) {

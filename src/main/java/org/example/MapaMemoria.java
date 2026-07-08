@@ -108,6 +108,26 @@ public class MapaMemoria {
         return historicoRecente.contains(coordenada);
     }
 
+    public int ocorrenciasRecentes(Coordenada coordenada) {
+        int ocorrencias = 0;
+        for (Coordenada recente : historicoRecente) {
+            if (coordenada.equals(recente)) {
+                ocorrencias++;
+            }
+        }
+
+        return ocorrencias;
+    }
+
+    public boolean cicloRecenteIntenso() {
+        if (historicoRecente.size() < LIMITE_HISTORICO_RECENTE) {
+            return false;
+        }
+
+        Set<Coordenada> distintas = new HashSet<>(historicoRecente);
+        return distintas.size() <= 4;
+    }
+
     public void registrarTentativaMovimento(PerceptionResponse percepcao, String acao) {
         if (percepcao == null || percepcao.o_meu_estado == null || acao == null) {
             return;

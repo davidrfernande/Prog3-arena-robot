@@ -97,12 +97,15 @@ public class AgenteExplorador {
                 painelMapaCalor.atualizar(percepcao);
                 mostrarResumo(percepcao);
 
-                String acaoCombate = acaoCombatePrioritaria(percepcao);
                 VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
-                if (acaoCombate != null) {
-                    enviarAcao(percepcao, acaoCombate);
-                } else if (cofreAtual != null && temDesafio(cofreAtual) && !mapaMemoria.cofreNaBlacklist(cofreAtual)) {
+                String acaoCombate = acaoCombatePrioritaria(percepcao);
+                if (cofreAtual != null
+                        && temDesafio(cofreAtual)
+                        && !mapaMemoria.cofreNaBlacklist(cofreAtual)
+                        && !deveAdiarCofrePorCombate(percepcao)) {
                     tentarAbrirCofre(cofreAtual);
+                } else if (acaoCombate != null) {
+                    enviarAcao(percepcao, acaoCombate);
                 } else {
                     mover(percepcao);
                 }
@@ -121,6 +124,19 @@ public class AgenteExplorador {
 
     private boolean temDesafio(VaultInfo cofre) {
         return cofre.terminal_desafio != null && !cofre.terminal_desafio.isBlank();
+    }
+
+    private boolean deveAdiarCofrePorCombate(PerceptionResponse percepcao) {
+        if (!modoBatalhaAtivo(percepcao)) {
+            return false;
+        }
+
+        if (motorHeuristico.devePriorizarSobrevivencia(percepcao, mapaMemoria)) {
+            System.out.println("Combate: perigo imediato detetado. A adiar abertura do cofre.");
+            return true;
+        }
+
+        return false;
     }
 
     private void tentarAbrirCofre(VaultInfo cofre) {

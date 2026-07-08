@@ -20,6 +20,7 @@ public class MapaMemoria {
     private static final int MAX_TENTATIVAS_COFRE = 1;
 
     private final Map<Coordenada, Integer> visitasPorCoordenada = new HashMap<>();
+    private final Set<Coordenada> casasObservadas = new HashSet<>();
     private final Set<Coordenada> paredesConhecidas = new HashSet<>();
     private final Set<Coordenada> cofresFalhados = new HashSet<>();
     private final Set<Coordenada> cofresAbertos = new HashSet<>();
@@ -47,6 +48,8 @@ public class MapaMemoria {
         for (ArenaObject objeto : listaSegura(percepcao.objetos_fixos)) {
             paredesConhecidas.add(Coordenada.de(objeto.x, objeto.y));
         }
+
+        memorizarCasasObservadas(atual);
     }
 
     public boolean existeParedeEm(int x, int y) {
@@ -102,6 +105,14 @@ public class MapaMemoria {
 
     public Set<Coordenada> paredesConhecidas() {
         return Set.copyOf(paredesConhecidas);
+    }
+
+    public boolean observada(Coordenada coordenada) {
+        return casasObservadas.contains(coordenada);
+    }
+
+    public Set<Coordenada> casasObservadas() {
+        return Set.copyOf(casasObservadas);
     }
 
     public boolean visitadaRecentemente(Coordenada coordenada) {
@@ -261,6 +272,18 @@ public class MapaMemoria {
 
         origemTentativaMovimento = null;
         destinoTentativaMovimento = null;
+    }
+
+    private void memorizarCasasObservadas(Coordenada origem) {
+        int raio = (int) Math.ceil(RAIO_RADAR);
+        for (int x = origem.getX() - raio; x <= origem.getX() + raio; x++) {
+            for (int y = origem.getY() - raio; y <= origem.getY() + raio; y++) {
+                Coordenada coordenada = new Coordenada(x, y);
+                if (!paredesConhecidas.contains(coordenada) && alvoVisivel(origem, coordenada)) {
+                    casasObservadas.add(coordenada);
+                }
+            }
+        }
     }
 
     private Coordenada calcularDestino(Coordenada origem, String acao) {

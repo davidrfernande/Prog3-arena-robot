@@ -372,6 +372,33 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void quandoFicaEmCicloSegueFronteiraGlobalEmVezDeLimparZonaLocal() {
+        MapaMemoria memoria = new MapaMemoria();
+        List<ArenaObject> paredes = List.of(
+                objeto(0, -1),
+                objeto(0, 1),
+                objeto(-1, 0),
+                objeto(1, -1),
+                objeto(1, 1)
+        );
+
+        memoria.atualizar(percepcao(0, 0, 120, paredes));
+        memoria.atualizar(percepcao(1, 0, 119, paredes));
+        memoria.atualizar(percepcao(2, 0, 118, paredes));
+        memoria.atualizar(percepcao(1, 0, 117, paredes));
+        memoria.atualizar(percepcao(0, 0, 116, paredes));
+        memoria.atualizar(percepcao(1, 0, 115, paredes));
+        memoria.atualizar(percepcao(2, 0, 114, paredes));
+
+        PerceptionResponse percepcao = percepcao(1, 0, 113, paredes);
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
     void emBatalhaFogeDeInimigoPertoComMaisEnergia() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
@@ -428,6 +455,36 @@ class MotorHeuristicoTest {
         percepcao.outros_robots = Map.of("inimigo", estado(1, 0, 95));
         percepcao.recursos_no_mundo = List.of(objeto(-1, 0));
         percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
+    void emBatalhaApanhaRecursoPertoMesmoComEnergiaAlta() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 240);
+        percepcao.outros_robots = Map.of("inimigo", estado(4, 0, 120));
+        percepcao.recursos_no_mundo = List.of(objeto(-1, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
+    void emBatalhaPriorizaRecursoPertoAntesDeAtacarParaNegarVantagem() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 160);
+        percepcao.outros_robots = Map.of("inimigo", estado(1, 0, 80));
+        percepcao.recursos_no_mundo = List.of(objeto(-1, 0));
 
         MapaMemoria memoria = new MapaMemoria();
         memoria.atualizar(percepcao);
@@ -539,6 +596,45 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void emBatalhaConsideraAmeacaMemorizadaMesmoQuandoSaiDoRadarDireto() {
+        PerceptionResponse percepcaoAnterior = new PerceptionResponse();
+        percepcaoAnterior.o_meu_estado = estado(0, 0, 40);
+        percepcaoAnterior.outros_robots = Map.of("inimigo", estado(2, 0, 90));
+        percepcaoAnterior.objetos_fixos = List.of(objeto(1, 0));
+
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 40);
+        percepcao.outros_robots = Map.of();
+        percepcao.objetos_fixos = List.of(objeto(1, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcaoAnterior);
+        MotorHeuristico motor = new MotorHeuristico();
+        motor.decidirMovimento(percepcaoAnterior, memoria, true);
+
+        memoria.atualizar(percepcao);
+        String movimento = motor.decidirMovimento(percepcao, memoria, true);
+
+        assertTrue(List.of("MOVER_NORTE", "MOVER_SUL", "MOVER_OESTE").contains(movimento));
+    }
+
+    @Test
+    void emBatalhaApanhaRecursoPertoMesmoExpostoAInimigoSuperior() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 30);
+        percepcao.outros_robots = Map.of("inimigo", estado(2, 0, 90));
+        percepcao.recursos_no_mundo = List.of(objeto(1, 0));
+        percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, true);
+
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
     void emBatalhaAproximaSeDeInimigoPertoComMenosEnergia() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 160);
@@ -597,6 +693,27 @@ class MotorHeuristicoTest {
         String movimento = motor.decidirMovimento(percepcao, memoria, true);
 
         assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void emBatalhaFalhaDeAtaqueSoBloqueiaMesmoAlvo() {
+        PerceptionResponse primeiraPercepcao = new PerceptionResponse();
+        primeiraPercepcao.o_meu_estado = estado(0, 0, 120);
+        primeiraPercepcao.outros_robots = Map.of("inimigoA", estado(2, 0, 100));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(primeiraPercepcao);
+        MotorHeuristico motor = new MotorHeuristico();
+
+        assertEquals("ATACAR", motor.decidirMovimento(primeiraPercepcao, memoria, true));
+        motor.registarResultadoAcao("ATACAR", "{\"success\":false,\"message\":\"out of range\"}");
+
+        PerceptionResponse segundaPercepcao = new PerceptionResponse();
+        segundaPercepcao.o_meu_estado = estado(0, 0, 120);
+        segundaPercepcao.outros_robots = Map.of("inimigoB", estado(-2, 0, 80));
+        memoria.atualizar(segundaPercepcao);
+
+        assertEquals("ATACAR", motor.decidirMovimento(segundaPercepcao, memoria, true));
     }
 
     @Test

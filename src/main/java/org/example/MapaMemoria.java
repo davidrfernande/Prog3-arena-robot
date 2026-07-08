@@ -139,6 +139,15 @@ public class MapaMemoria {
         return distintas.size() <= 4;
     }
 
+    public boolean cicloRecenteModerado() {
+        if (historicoRecente.size() < LIMITE_HISTORICO_RECENTE) {
+            return false;
+        }
+
+        Set<Coordenada> distintas = new HashSet<>(historicoRecente);
+        return distintas.size() <= 6;
+    }
+
     public void registrarTentativaMovimento(PerceptionResponse percepcao, String acao) {
         if (percepcao == null || percepcao.o_meu_estado == null || acao == null) {
             return;

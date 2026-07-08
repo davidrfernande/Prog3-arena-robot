@@ -41,10 +41,14 @@ public class MotorHeuristico {
     private static final int ENERGIA_MINIMA_APOS_TROCA = 20;
     private static final int VISITAS_POSICAO_SATURADA = 12;
     private static final int DISTANCIA_PAREDE_FECHADA = 4;
+    private static final int TURNOS_MEMORIA_INIMIGO = 3;
+    private static final int DISTANCIA_AMEACA_MEMORIZADA = 4;
     private static final String ACAO_ATACAR = "ATACAR";
 
     private final Map<String, Coordenada> posicoesAnterioresInimigos = new HashMap<>();
+    private final Map<String, MemoriaInimigo> memoriaInimigos = new HashMap<>();
     private int ataquesFalhadosConsecutivos;
+    private String ultimoAlvoAtaque;
 
     private static final List<Movimento> MOVIMENTOS = List.of(
             new Movimento("MOVER_NORTE", 0, -1),
@@ -79,6 +83,11 @@ public class MotorHeuristico {
             return movimentoDireto;
         }
 
+        String movimentoDesencravar = movimentoParaDesencravarExploracao(percepcao, memoria, atual);
+        if (movimentoDesencravar != null) {
+            return movimentoDesencravar;
+        }
+
         List<CandidatoMovimento> candidatos = new ArrayList<>();
         for (Movimento movimento : MOVIMENTOS) {
             Coordenada destino = new Coordenada(xAtual + movimento.dx, yAtual + movimento.dy);
@@ -96,13 +105,41 @@ public class MotorHeuristico {
                 .orElse(null);
     }
 
+    private String movimentoParaDesencravarExploracao(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual
+    ) {
+        if (!memoria.cicloRecenteModerado()
+                && memoria.visitasEm(atual) < VISITAS_POSICAO_SATURADA / 2) {
+            return null;
+        }
+
+        String passo = primeiroPassoParaFronteiraGlobal(percepcao, memoria, atual);
+        if (passo == null || destinoBloqueado(percepcao, memoria, calcularDestino(atual, passo))) {
+            return null;
+        }
+
+        System.out.println("Exploracao: ciclo detetado. A seguir rota para fronteira global.");
+        return passo;
+    }
+
     public String decidirAcaoBatalha(PerceptionResponse percepcao, MapaMemoria memoria) {
         if (percepcao == null || percepcao.o_meu_estado == null) {
             return null;
         }
 
         Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
-        List<InimigoDetectado> inimigos = inimigosVisiveis(percepcao, memoria, atual);
+        List<InimigoDetectado> inimigosVisiveis = inimigosVisiveis(percepcao, memoria, atual);
+        List<InimigoDetectado> inimigos = inimigosRelevantes(percepcao, memoria, atual, inimigosVisiveis);
+
+        String recursoPrioritario = movimentoParaRecursoPrioritarioBatalha(percepcao, memoria, atual, inimigos);
+        if (recursoPrioritario != null) {
+            System.out.println("Combate: bola de energia por perto. A recolher para negar vantagem ao adversario.");
+            memorizarInimigos(percepcao);
+            return recursoPrioritario;
+        }
+
         if (inimigos.isEmpty()) {
             memorizarInimigos(percepcao);
             return null;
@@ -112,7 +149,7 @@ public class MotorHeuristico {
         InimigoDetectado ameaca = inimigos.stream()
                 .max(Comparator.comparingInt(inimigo -> pontuarAmeaca(atual, minhaEnergia, inimigo)))
                 .orElse(null);
-        InimigoDetectado alvo = inimigos.stream()
+        InimigoDetectado alvo = inimigosVisiveis.stream()
                 .max(Comparator.comparingInt(inimigo -> pontuarAlvo(atual, minhaEnergia, inimigo)))
                 .orElse(null);
 
@@ -131,14 +168,15 @@ public class MotorHeuristico {
             return acao;
         }
 
-        InimigoDetectado alvoEmAlcance = melhorAlvoEmAlcance(atual, minhaEnergia, inimigos);
+        InimigoDetectado alvoEmAlcance = melhorAlvoEmAlcance(atual, minhaEnergia, inimigosVisiveis);
         if (alvoEmAlcance != null
-                && ataquesFalhadosConsecutivos == 0
+                && podeVoltarAAtacar(alvoEmAlcance)
                 && ataqueTemValor(minhaEnergia, alvoEmAlcance)
                 && temRotaDeFuga(memoria, atual)) {
             System.out.println("Combate: alvo favoravel em alcance. Energia alvo="
                     + alvoEmAlcance.estado.energia
                     + ". A atacar.");
+            ultimoAlvoAtaque = alvoEmAlcance.id;
             memorizarInimigos(percepcao);
             return ACAO_ATACAR;
         }
@@ -179,6 +217,7 @@ public class MotorHeuristico {
         }
 
         ataquesFalhadosConsecutivos = 0;
+        ultimoAlvoAtaque = null;
     }
 
     public boolean devePriorizarSobrevivencia(PerceptionResponse percepcao, MapaMemoria memoria) {
@@ -213,6 +252,96 @@ public class MotorHeuristico {
                 .map(entry -> criarInimigoDetectado(entry.getKey(), entry.getValue()))
                 .filter(inimigo -> memoria.alvoVisivel(atual, inimigo.posicaoAtual))
                 .toList();
+    }
+
+    private List<InimigoDetectado> inimigosRelevantes(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual,
+            List<InimigoDetectado> visiveis
+    ) {
+        List<InimigoDetectado> inimigos = new ArrayList<>(visiveis);
+        Set<String> idsVisiveis = new HashSet<>();
+        for (InimigoDetectado inimigo : visiveis) {
+            idsVisiveis.add(inimigo.id);
+        }
+
+        for (Map.Entry<String, MemoriaInimigo> entry : memoriaInimigos.entrySet()) {
+            if (idsVisiveis.contains(entry.getKey())) {
+                continue;
+            }
+
+            MemoriaInimigo memoriaInimigo = entry.getValue();
+            if (memoriaInimigo.turnosSemVer > TURNOS_MEMORIA_INIMIGO
+                    || atual.distanciaA(memoriaInimigo.posicaoAtual) > DISTANCIA_AMEACA_MEMORIZADA) {
+                continue;
+            }
+
+            if (memoria.alvoVisivel(atual, memoriaInimigo.posicaoAtual)) {
+                continue;
+            }
+
+            inimigos.add(criarInimigoMemorizado(entry.getKey(), memoriaInimigo));
+        }
+
+        return inimigos;
+    }
+
+    private boolean podeVoltarAAtacar(InimigoDetectado alvo) {
+        return ataquesFalhadosConsecutivos == 0 || !alvo.id.equals(ultimoAlvoAtaque);
+    }
+
+    private String movimentoParaRecursoPrioritarioBatalha(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual,
+            List<InimigoDetectado> inimigos
+    ) {
+        ArenaObject recurso = recursoPrioritarioBatalha(percepcao, memoria, atual);
+        if (recurso == null) {
+            return null;
+        }
+
+        Coordenada coordenadaRecurso = Coordenada.de(recurso.x, recurso.y);
+        int distanciaAtual = atual.distanciaA(coordenadaRecurso);
+        if (distanciaAtual == 0) {
+            return null;
+        }
+
+        return movimentosValidos(percepcao, memoria, atual).stream()
+                .filter(movimento -> {
+                    Coordenada destino = calcularDestino(atual, movimento.acao);
+                    return destino.distanciaA(coordenadaRecurso) < distanciaAtual;
+                })
+                .max(Comparator.comparingInt(movimento -> {
+                    Coordenada destino = calcularDestino(atual, movimento.acao);
+                    int distanciaDestino = destino.distanciaA(coordenadaRecurso);
+                    int pontuacao = (distanciaAtual - distanciaDestino) * 140;
+                    if (distanciaDestino == 0) {
+                        pontuacao += 260;
+                    }
+
+                    pontuacao += pontuarSegurancaContraInimigos(percepcao, memoria, destino, inimigos);
+                    pontuacao -= memoria.visitasEm(destino) * 4;
+                    return pontuacao;
+                }))
+                .map(movimento -> movimento.acao)
+                .orElse(null);
+    }
+
+    private ArenaObject recursoPrioritarioBatalha(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual
+    ) {
+        return listaSegura(percepcao.recursos_no_mundo).stream()
+                .filter(recurso -> {
+                    Coordenada coordenada = Coordenada.de(recurso.x, recurso.y);
+                    return atual.distanciaA(coordenada) <= DISTANCIA_RECURSO_FUGA
+                            && memoria.alvoVisivel(atual, coordenada);
+                })
+                .min(Comparator.comparingInt(recurso -> atual.distanciaA(Coordenada.de(recurso.x, recurso.y))))
+                .orElse(null);
     }
 
     private int pontuarAmeaca(Coordenada atual, int minhaEnergia, InimigoDetectado inimigo) {
@@ -331,11 +460,13 @@ public class MotorHeuristico {
         int energia = percepcao.o_meu_estado.energia;
 
         List<Coordenada> curas = new ArrayList<>();
+        Map<Coordenada, Integer> ganhosCura = new HashMap<>();
         for (ArenaObject recurso : listaSegura(percepcao.recursos_no_mundo)) {
             Coordenada coordenada = Coordenada.de(recurso.x, recurso.y);
             if (memoria.alvoVisivel(atual, coordenada)
                     && deveUsarRecursoComoCuraTatica(percepcao, atual, coordenada, inimigos)) {
                 curas.add(coordenada);
+                ganhosCura.merge(coordenada, ENERGIA_RECUPERADA_POR_RECURSO, Math::max);
             }
         }
 
@@ -343,6 +474,7 @@ public class MotorHeuristico {
             Coordenada coordenada = Coordenada.de(cofre.x, cofre.y);
             if (deveUsarCofreComoCuraTatica(percepcao, memoria, atual, coordenada, inimigos)) {
                 curas.add(coordenada);
+                ganhosCura.merge(coordenada, ENERGIA_ESTIMADA_COFRE, Math::max);
             }
         }
 
@@ -351,6 +483,13 @@ public class MotorHeuristico {
         }
 
         return movimentosValidos(percepcao, memoria, atual).stream()
+                .filter(movimento -> !destinoComRiscoCriticoDeCombate(
+                        percepcao,
+                        memoria,
+                        calcularDestino(atual, movimento.acao),
+                        inimigos,
+                        ganhosCura.getOrDefault(calcularDestino(atual, movimento.acao), 0)
+                ))
                 .max(Comparator.comparingInt(movimento -> {
                     Coordenada destino = calcularDestino(atual, movimento.acao);
                     int melhorGanhoDistancia = curas.stream()
@@ -364,6 +503,32 @@ public class MotorHeuristico {
                 }))
                 .map(movimento -> movimento.acao)
                 .orElse(null);
+    }
+
+    private boolean destinoComRiscoCriticoDeCombate(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada destino,
+            List<InimigoDetectado> inimigos,
+            int ganhoCuraNoDestino
+    ) {
+        int minhaEnergia = Math.min(ENERGIA_MAXIMA, percepcao.o_meu_estado.energia + ganhoCuraNoDestino);
+        for (InimigoDetectado inimigo : inimigos) {
+            int distanciaMinima = distanciaMinimaAposMovimentoInimigo(memoria, destino, inimigo);
+            boolean inimigoForte = inimigo.estado.energia > minhaEnergia;
+            boolean podeSerFinalizado = perigoDeSerFinalizado(minhaEnergia, inimigo.estado.energia);
+
+            if (distanciaMinima <= 1 && (inimigoForte || podeSerFinalizado)) {
+                return true;
+            }
+
+            if (distanciaMinima <= DISTANCIA_ATAQUE
+                    && (minhaEnergia <= ENERGIA_CRITICA_BATALHA || podeSerFinalizado)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private boolean deveUsarRecursoComoCuraTatica(
@@ -453,7 +618,7 @@ public class MotorHeuristico {
             int energiaInimigo,
             int distancia
     ) {
-        boolean fimDeJogo = percepcao.outros_robots != null && percepcao.outros_robots.size() <= 2;
+        boolean fimDeJogo = percepcao.outros_robots != null && percepcao.outros_robots.size() <= 1;
         return fimDeJogo
                 && minhaEnergia <= ENERGIA_SOBREVIVENCIA_FINAL
                 && energiaInimigo >= minhaEnergia - MARGEM_ATAQUE_SEGURO
@@ -487,19 +652,69 @@ public class MotorHeuristico {
             posicaoPrevista = new Coordenada(posicaoAtual.getX() + dx, posicaoAtual.getY() + dy);
         }
 
-        return new InimigoDetectado(estado, posicaoAtual, posicaoPrevista);
+        return new InimigoDetectado(id, estado, posicaoAtual, posicaoPrevista);
+    }
+
+    private InimigoDetectado criarInimigoMemorizado(String id, MemoriaInimigo memoria) {
+        Coordenada posicaoPrevista = memoria.posicaoAtual;
+        if (memoria.posicaoAnterior != null) {
+            int dx = memoria.posicaoAtual.getX() - memoria.posicaoAnterior.getX();
+            int dy = memoria.posicaoAtual.getY() - memoria.posicaoAnterior.getY();
+            posicaoPrevista = new Coordenada(memoria.posicaoAtual.getX() + dx, memoria.posicaoAtual.getY() + dy);
+        }
+
+        RobotState estado = new RobotState();
+        estado.x = memoria.posicaoAtual.getX();
+        estado.y = memoria.posicaoAtual.getY();
+        estado.energia = memoria.energia;
+        estado.cor = memoria.cor;
+        return new InimigoDetectado(id, estado, memoria.posicaoAtual, posicaoPrevista);
     }
 
     private void memorizarInimigos(PerceptionResponse percepcao) {
-        posicoesAnterioresInimigos.clear();
+        for (MemoriaInimigo memoria : memoriaInimigos.values()) {
+            memoria.turnosSemVer++;
+        }
+
         if (percepcao.outros_robots == null) {
+            limparInimigosEsquecidos();
             return;
         }
 
         for (Map.Entry<String, RobotState> entry : percepcao.outros_robots.entrySet()) {
             RobotState inimigo = entry.getValue();
             if (inimigo != null) {
-                posicoesAnterioresInimigos.put(entry.getKey(), Coordenada.de(inimigo.x, inimigo.y));
+                String id = entry.getKey();
+                Coordenada posicaoAtual = Coordenada.de(inimigo.x, inimigo.y);
+                Coordenada posicaoAnterior = posicoesAnterioresInimigos.get(id);
+                posicoesAnterioresInimigos.put(id, posicaoAtual);
+                memoriaInimigos.put(id, new MemoriaInimigo(
+                        posicaoAtual,
+                        posicaoAnterior,
+                        inimigo.energia,
+                        inimigo.cor,
+                        0
+                ));
+            }
+        }
+
+        limparInimigosEsquecidos();
+    }
+
+    private void limparInimigosEsquecidos() {
+        Set<String> esquecidos = new HashSet<>();
+        for (Map.Entry<String, MemoriaInimigo> entry : memoriaInimigos.entrySet()) {
+            if (entry.getValue().turnosSemVer > TURNOS_MEMORIA_INIMIGO) {
+                esquecidos.add(entry.getKey());
+            }
+        }
+
+        for (String id : esquecidos) {
+            memoriaInimigos.remove(id);
+            posicoesAnterioresInimigos.remove(id);
+            if (id.equals(ultimoAlvoAtaque)) {
+                ataquesFalhadosConsecutivos = 0;
+                ultimoAlvoAtaque = null;
             }
         }
     }
@@ -1701,18 +1916,43 @@ public class MotorHeuristico {
     }
 
     private static class InimigoDetectado {
+        private final String id;
         private final RobotState estado;
         private final Coordenada posicaoAtual;
         private final Coordenada posicaoPrevista;
 
         private InimigoDetectado(
+                String id,
                 RobotState estado,
                 Coordenada posicaoAtual,
                 Coordenada posicaoPrevista
         ) {
+            this.id = id;
             this.estado = estado;
             this.posicaoAtual = posicaoAtual;
             this.posicaoPrevista = posicaoPrevista;
+        }
+    }
+
+    private static class MemoriaInimigo {
+        private final Coordenada posicaoAtual;
+        private final Coordenada posicaoAnterior;
+        private final int energia;
+        private final String cor;
+        private int turnosSemVer;
+
+        private MemoriaInimigo(
+                Coordenada posicaoAtual,
+                Coordenada posicaoAnterior,
+                int energia,
+                String cor,
+                int turnosSemVer
+        ) {
+            this.posicaoAtual = posicaoAtual;
+            this.posicaoAnterior = posicaoAnterior;
+            this.energia = energia;
+            this.cor = cor;
+            this.turnosSemVer = turnosSemVer;
         }
     }
 

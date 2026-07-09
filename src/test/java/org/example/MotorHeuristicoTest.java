@@ -129,6 +129,18 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void memoriaGuardaTodasAsPosicoesPercorridas() {
+        MapaMemoria memoria = new MapaMemoria();
+
+        memoria.atualizar(percepcaoEm(2, 3));
+        memoria.atualizar(percepcaoEm(2, 4));
+
+        assertTrue(memoria.posicaoJaPercorrida(new Coordenada(2, 3)));
+        assertTrue(memoria.posicaoJaPercorrida(new Coordenada(2, 4)));
+        assertFalse(memoria.posicaoJaPercorrida(new Coordenada(3, 4)));
+    }
+
+    @Test
     void paredeBloqueiaLinhaDeVisaoDoRadar() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 80);
@@ -172,7 +184,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void priorizaCofreMesmoComRecursoPerto() {
+    void vaiParaRecursoMaisPertoQuandoAindaAproveitaEnergia() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 170);
         percepcao.recursos_no_mundo = List.of(objeto(2, 0));
@@ -183,7 +195,39 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
-        assertEquals("MOVER_SUL", movimento);
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void comEnergiaBaixaPriorizaRecursoMesmoComCofreVisivel() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 80);
+        percepcao.recursos_no_mundo = List.of(objeto(1, 0));
+        percepcao.cofres_no_mundo = List.of(cofre(0, 3));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void naoRepeteMovimentoBloqueadoImediatamente() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 130);
+        percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+        percepcao.cofres_no_mundo = List.of(cofre(2, 0));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao);
+        memoria.registrarTentativaMovimento(percepcao, "MOVER_ESTE");
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
+
+        assertEquals("MOVER_OESTE", movimento);
     }
 
     @Test
@@ -202,7 +246,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void exploraCasaNovaAntesDeRecurso() {
+    void vaiDiretoAoRecursoVisivelMesmoSePosicaoJaFoiPercorrida() {
         PerceptionResponse anterior = new PerceptionResponse();
         anterior.o_meu_estado = estado(1, 0, 120);
 
@@ -217,7 +261,7 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
-        assertEquals("MOVER_OESTE", movimento);
+        assertEquals("MOVER_ESTE", movimento);
     }
 
     @Test
@@ -241,6 +285,22 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
+        assertEquals("MOVER_OESTE", movimento);
+    }
+
+    @Test
+    void emMissaoPrefereDestinoAindaNaoPercorrido() {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 120);
+        percepcao.objetos_fixos = List.of(objeto(0, -1), objeto(0, 1));
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcaoEm(1, 0));
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, false);
+
+        assertTrue(memoria.posicaoJaPercorrida(new Coordenada(1, 0)));
         assertEquals("MOVER_OESTE", movimento);
     }
 
@@ -292,6 +352,57 @@ class MotorHeuristicoTest {
     }
 
     @Test
+    void emMissaoSegueCofreVisivelMesmoPassandoPorCasaPercorrida() {
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcaoEm(1, 0));
+        for (int y = 10; y < 19; y++) {
+            memoria.atualizar(percepcaoEm(10, y));
+        }
+
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(0, 0, 120);
+        percepcao.cofres_no_mundo = List.of(cofre(2, 0));
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, false);
+
+        assertTrue(memoria.posicaoJaPercorrida(new Coordenada(1, 0)));
+        assertFalse(memoria.visitadaRecentemente(new Coordenada(1, 0)));
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
+    void emMissaoProcuraCasaVisivelAindaNaoPercorridaAoSairDeLoop() {
+        List<ArenaObject> paredes = List.of(
+                objeto(0, -2),
+                objeto(0, 2),
+                objeto(-2, 0),
+                objeto(-1, -1),
+                objeto(-1, 1),
+                objeto(1, -1),
+                objeto(1, 1)
+        );
+
+        MapaMemoria memoria = new MapaMemoria();
+        memoria.atualizar(percepcao(1, 0, 120, paredes));
+        memoria.atualizar(percepcao(0, 1, 120, paredes));
+        memoria.atualizar(percepcao(-1, 0, 120, paredes));
+        memoria.atualizar(percepcao(0, -1, 120, paredes));
+        memoria.atualizar(percepcao(0, 0, 120, paredes));
+        memoria.atualizar(percepcao(1, 0, 120, paredes));
+        memoria.atualizar(percepcao(0, 0, 120, paredes));
+
+        PerceptionResponse percepcao = percepcao(0, 0, 120, paredes);
+        memoria.atualizar(percepcao);
+
+        String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria, false);
+
+        assertTrue(memoria.posicaoJaPercorrida(new Coordenada(1, 0)));
+        assertFalse(memoria.posicaoJaPercorrida(new Coordenada(2, 0)));
+        assertEquals("MOVER_ESTE", movimento);
+    }
+
+    @Test
     void ignoraRecursoQuandoEnergiaSeriaDesperdicada() {
         PerceptionResponse percepcao = new PerceptionResponse();
         percepcao.o_meu_estado = estado(0, 0, 240);
@@ -307,7 +418,7 @@ class MotorHeuristicoTest {
     }
 
     @Test
-    void evitaVoltarImediatamenteQuandoAlvoAindaEstaLonge() {
+    void segueAlvoVisivelMesmoQuandoPrecisaVoltar() {
         PerceptionResponse anterior = new PerceptionResponse();
         anterior.o_meu_estado = estado(0, 0, 80);
 
@@ -322,7 +433,7 @@ class MotorHeuristicoTest {
 
         String movimento = new MotorHeuristico().decidirMovimento(percepcao, memoria);
 
-        assertFalse("MOVER_OESTE".equals(movimento));
+        assertEquals("MOVER_OESTE", movimento);
     }
 
     @Test
@@ -736,6 +847,12 @@ class MotorHeuristicoTest {
         estado.y = y;
         estado.energia = energia;
         return estado;
+    }
+
+    private PerceptionResponse percepcaoEm(double x, double y) {
+        PerceptionResponse percepcao = new PerceptionResponse();
+        percepcao.o_meu_estado = estado(x, y, 120);
+        return percepcao;
     }
 
     private ArenaObject objeto(double x, double y) {

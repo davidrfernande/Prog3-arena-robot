@@ -21,6 +21,7 @@ public class MotorHeuristico {
     private static final int ENERGIA_ESTIMADA_COFRE = 80;
     private static final int DANO_ATAQUE = 15;
     private static final int CUSTO_ATAQUE = 1;
+    private static final int LIMITE_ENERGIA_BAIXA = 105;
     private static final int LIMITE_BATERIA_RECOLHER_RECURSO = 155;
     private static final int DISTANCIA_RECURSO_OPORTUNISTA = 4;
     private static final int DISTANCIA_INIMIGO_PERIGOSO = 3;
@@ -83,24 +84,51 @@ public class MotorHeuristico {
             return movimentoDireto;
         }
 
+        if (!modoBatalha) {
+            String movimentoDescoberta = movimentoParaDescobertaVisivel(percepcao, memoria, atual);
+            if (movimentoDescoberta != null) {
+                return movimentoDescoberta;
+            }
+        }
+
         String movimentoDesencravar = movimentoParaDesencravarExploracao(percepcao, memoria, atual);
         if (movimentoDesencravar != null) {
             return movimentoDesencravar;
         }
 
+        List<CandidatoMovimento> candidatos = criarCandidatosMovimento(percepcao, memoria, atual);
+        return escolherMelhorMovimento(memoria, candidatos, !modoBatalha);
+    }
+
+    private List<CandidatoMovimento> criarCandidatosMovimento(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual
+    ) {
         List<CandidatoMovimento> candidatos = new ArrayList<>();
         for (Movimento movimento : MOVIMENTOS) {
-            Coordenada destino = new Coordenada(xAtual + movimento.dx, yAtual + movimento.dy);
-            if (!destinoBloqueado(percepcao, memoria, destino)) {
+            Coordenada destino = calcularDestino(atual, movimento.acao);
+            if (!destinoBloqueado(percepcao, memoria, destino)
+                    && !memoria.movimentoBloqueadoRecentemente(movimento.acao, destino)) {
                 candidatos.add(new CandidatoMovimento(
                         movimento,
+                        destino,
                         pontuarMovimento(percepcao, memoria, atual, destino, movimento.acao)
                 ));
             }
         }
 
+        return candidatos;
+    }
+
+    private String escolherMelhorMovimento(
+            MapaMemoria memoria,
+            List<CandidatoMovimento> candidatos,
+            boolean preferirPosicoesNovas
+    ) {
         return candidatos.stream()
-                .max(Comparator.comparingInt(CandidatoMovimento::pontuacao))
+                .max(Comparator.comparingInt(candidato ->
+                        pontuacaoComPreferenciaExploracao(memoria, candidato, preferirPosicoesNovas)))
                 .map(candidato -> candidato.movimento.acao)
                 .orElse(null);
     }
@@ -122,6 +150,19 @@ public class MotorHeuristico {
 
         System.out.println("Exploracao: ciclo detetado. A seguir rota para fronteira global.");
         return passo;
+    }
+
+    private int pontuacaoComPreferenciaExploracao(
+            MapaMemoria memoria,
+            CandidatoMovimento candidato,
+            boolean preferirPosicoesNovas
+    ) {
+        int pontuacao = candidato.pontuacao;
+        if (preferirPosicoesNovas && !memoria.posicaoJaPercorrida(candidato.destino)) {
+            pontuacao += 80;
+        }
+
+        return pontuacao;
     }
 
     public String decidirAcaoBatalha(PerceptionResponse percepcao, MapaMemoria memoria) {
@@ -1005,6 +1046,10 @@ public class MotorHeuristico {
         return MOVIMENTOS.size() - saidasLivres(memoria, coordenada);
     }
 
+    private int paredesAdjacentes(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada coordenada) {
+        return MOVIMENTOS.size() - saidasLivres(percepcao, memoria, coordenada);
+    }
+
     private boolean temObjetivoEm(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada destino) {
         for (VaultInfo cofre : listaSegura(percepcao.cofres_no_mundo)) {
             Coordenada coordenada = Coordenada.de(cofre.x, cofre.y);
@@ -1107,20 +1152,196 @@ public class MotorHeuristico {
         }
 
         String acao = primeiroPassoPara(percepcao, memoria, atual, alvo);
-        if (deveEvitarMovimentoDireto(memoria, atual, alvo, acao)) {
+        if (deveEvitarMovimentoDireto(memoria, atual, acao)) {
             return null;
         }
 
         return acao;
     }
 
-    private Coordenada escolherAlvoVisivel(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
-        VaultInfo cofre = encontrarCofreMaisProximo(percepcao, memoria, atual);
-        if (cofre != null) {
-            return Coordenada.de(cofre.x, cofre.y);
+    private String movimentoParaDescobertaVisivel(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada origem
+    ) {
+        Set<Coordenada> bloqueadas = coordenadasBloqueadas(percepcao, memoria);
+        Queue<Coordenada> fronteira = new ArrayDeque<>();
+        Set<Coordenada> visitadas = new HashSet<>();
+        Map<Coordenada, Coordenada> anterior = new HashMap<>();
+        Map<Coordenada, String> acaoAnterior = new HashMap<>();
+        Map<Coordenada, Integer> distancia = new HashMap<>();
+
+        Coordenada melhorAlvo = null;
+        int melhorPontuacao = Integer.MIN_VALUE;
+
+        fronteira.add(origem);
+        visitadas.add(origem);
+        distancia.put(origem, 0);
+
+        while (!fronteira.isEmpty()) {
+            Coordenada atual = fronteira.poll();
+            int distanciaAtual = distancia.getOrDefault(atual, 0);
+
+            if (!atual.equals(origem)
+                    && !memoria.posicaoJaPercorrida(atual)
+                    && !bloqueadas.contains(atual)
+                    && memoria.alvoVisivel(origem, atual)
+                    && alvoDescobertaUtil(percepcao, memoria, origem, atual)) {
+                int pontuacao = pontuarAlvoDescoberta(percepcao, memoria, origem, atual, distanciaAtual);
+                if (pontuacao > melhorPontuacao) {
+                    melhorPontuacao = pontuacao;
+                    melhorAlvo = atual;
+                }
+            }
+
+            if (distanciaAtual >= RAIO_BUSCA_FRONTEIRA) {
+                continue;
+            }
+
+            for (Movimento movimento : MOVIMENTOS) {
+                Coordenada proxima = calcularDestino(atual, movimento.acao);
+                if (visitadas.contains(proxima) || bloqueadas.contains(proxima)) {
+                    continue;
+                }
+
+                if (atual.equals(origem) && memoria.movimentoBloqueadoRecentemente(movimento.acao, proxima)) {
+                    continue;
+                }
+
+                if (!memoria.dentroDoRaioRadar(origem, proxima) || !memoria.alvoVisivel(origem, proxima)) {
+                    continue;
+                }
+
+                visitadas.add(proxima);
+                anterior.put(proxima, atual);
+                acaoAnterior.put(proxima, movimento.acao);
+                distancia.put(proxima, distanciaAtual + 1);
+                fronteira.add(proxima);
+            }
         }
 
-        return null;
+        if (melhorAlvo == null) {
+            return null;
+        }
+
+        return reconstruirPrimeiraAcao(origem, melhorAlvo, anterior, acaoAnterior);
+    }
+
+    private boolean alvoDescobertaUtil(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada origem,
+            Coordenada alvo
+    ) {
+        return !memoria.observada(alvo)
+                || contarVizinhosNaoPercorridos(percepcao, memoria, alvo) > 0
+                || contarVizinhosExploraveis(percepcao, memoria, origem, alvo) > 0;
+    }
+
+    private int pontuarAlvoDescoberta(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada origem,
+            Coordenada alvo,
+            int distancia
+    ) {
+        int pontuacao = 220 - distancia * 18;
+        pontuacao += contarVizinhosNaoPercorridos(percepcao, memoria, alvo) * 45;
+        pontuacao += contarVizinhosExploraveis(percepcao, memoria, origem, alvo) * 25;
+
+        if (!memoria.observada(alvo)) {
+            pontuacao += 80;
+        }
+        if (distancia == 1) {
+            pontuacao += 25;
+        }
+        if (memoria.cicloRecenteIntenso()) {
+            pontuacao += Math.max(0, distancia - 1) * 20;
+        }
+
+        pontuacao -= memoria.visitasEm(alvo) * 35;
+        pontuacao -= memoria.ocorrenciasRecentes(alvo) * 90;
+        return pontuacao;
+    }
+
+    private int contarVizinhosNaoPercorridos(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada centro
+    ) {
+        int total = 0;
+        for (Movimento movimento : MOVIMENTOS) {
+            Coordenada vizinho = calcularDestino(centro, movimento.acao);
+            if (!memoria.posicaoJaPercorrida(vizinho)
+                    && !destinoBloqueado(percepcao, memoria, vizinho)) {
+                total++;
+            }
+        }
+
+        return total;
+    }
+
+    private Coordenada escolherAlvoVisivel(PerceptionResponse percepcao, MapaMemoria memoria, Coordenada atual) {
+        Coordenada melhorAlvo = null;
+        int menorDistancia = Integer.MAX_VALUE;
+
+        for (VaultInfo cofre : listaSegura(percepcao.cofres_no_mundo)) {
+            Coordenada coordenada = Coordenada.de(cofre.x, cofre.y);
+            if (memoria.cofreResolvido(coordenada) || !memoria.alvoVisivel(atual, coordenada)) {
+                continue;
+            }
+
+            int distancia = atual.distanciaA(coordenada);
+            if (distancia < menorDistancia) {
+                menorDistancia = distancia;
+                melhorAlvo = coordenada;
+            }
+        }
+
+        for (ArenaObject recurso : listaSegura(percepcao.recursos_no_mundo)) {
+            Coordenada coordenada = Coordenada.de(recurso.x, recurso.y);
+            if (!memoria.alvoVisivel(atual, coordenada)
+                    || !deveRecolherRecurso(percepcao, memoria, atual, recurso)) {
+                continue;
+            }
+
+            int distancia = atual.distanciaA(coordenada);
+            if (distancia < menorDistancia) {
+                menorDistancia = distancia;
+                melhorAlvo = coordenada;
+            }
+        }
+
+        return melhorAlvo;
+    }
+
+    private boolean devePriorizarRecursoSobreCofre(
+            PerceptionResponse percepcao,
+            MapaMemoria memoria,
+            Coordenada atual,
+            ArenaObject recurso,
+            VaultInfo cofre
+    ) {
+        if (!deveRecolherRecurso(percepcao, memoria, atual, recurso)) {
+            return false;
+        }
+
+        int energia = percepcao.o_meu_estado.energia;
+        if (cofre == null) {
+            return energia <= LIMITE_ENERGIA_BAIXA;
+        }
+
+        Coordenada coordenadaRecurso = Coordenada.de(recurso.x, recurso.y);
+        Coordenada coordenadaCofre = Coordenada.de(cofre.x, cofre.y);
+        int distanciaRecurso = atual.distanciaA(coordenadaRecurso);
+        int distanciaCofre = atual.distanciaA(coordenadaCofre);
+        if (energia <= LIMITE_ENERGIA_BAIXA) {
+            return distanciaCofre > 1;
+        }
+
+        return energia <= LIMITE_BATERIA_RECOLHER_RECURSO
+                && distanciaRecurso <= 2
+                && distanciaCofre > distanciaRecurso + 2;
     }
 
     private boolean deveRecolherRecurso(
@@ -1271,14 +1492,20 @@ public class MotorHeuristico {
         int pontuacao = 0;
         int visitasDestino = memoria.visitasEm(destino);
 
-        pontuacao += Math.max(0, 30 - visitasDestino * 10);
+        if (memoria.movimentoBloqueadoRecentemente(acao, destino)) {
+            pontuacao -= 80;
+        }
+
+        pontuacao += Math.max(0, 20 - visitasDestino * 8);
 
         if (visitasDestino == 0) {
-            pontuacao += 25;
+            pontuacao += 40;
+        } else if (visitasDestino <= 2) {
+            pontuacao += 20;
         }
 
         if (memoria.visitadaRecentemente(destino)) {
-            pontuacao -= 45;
+            pontuacao -= 50;
         }
 
         pontuacao -= memoria.ocorrenciasRecentes(destino) * 55;
@@ -1289,15 +1516,17 @@ public class MotorHeuristico {
 
         pontuacao -= memoria.repeticoesRecentes(acao) * 12;
         if (acao.equals(memoria.ultimaAcao())) {
-            pontuacao -= 25;
+            pontuacao -= 18;
         }
         if (movimentoInverso(acao, memoria.ultimaAcao())) {
-            pontuacao -= 55;
+            pontuacao -= 60;
         }
 
         pontuacao += pontuarFronteiraExploracao(percepcao, memoria, atual, destino, acao);
         pontuacao += pontuarParedeFrontalFechada(percepcao, memoria, atual, acao);
         pontuacao += pontuarSaidaDeCiclo(percepcao, memoria, atual, destino);
+        pontuacao += saidasLivres(percepcao, memoria, destino) * 10;
+        pontuacao -= paredesAdjacentes(percepcao, memoria, destino) * 8;
         pontuacao += pontuarAfastamentoCofreAberto(percepcao, memoria, atual, destino);
         pontuacao += pontuarAfastamentoCofreFalhado(memoria, atual, destino);
         pontuacao += pontuarRecursos(percepcao, memoria, atual, destino);
@@ -1643,20 +1872,14 @@ public class MotorHeuristico {
     private boolean deveEvitarMovimentoDireto(
             MapaMemoria memoria,
             Coordenada atual,
-            Coordenada alvo,
             String acao
     ) {
         if (acao == null) {
-            return false;
+            return true;
         }
 
         Coordenada destino = calcularDestino(atual, acao);
-        if (destino.equals(alvo)) {
-            return false;
-        }
-
-        return memoria.visitadaRecentemente(destino)
-                || movimentoInverso(acao, memoria.ultimaAcao());
+        return memoria.movimentoBloqueadoRecentemente(acao, destino);
     }
 
     private int pontuarAfastamentoCofreAberto(
@@ -1732,16 +1955,18 @@ public class MotorHeuristico {
         Coordenada recurso = Coordenada.de(recursoMaisProximo.x, recursoMaisProximo.y);
         int distanciaAtual = atual.distanciaA(recurso);
         int distanciaDestino = destino.distanciaA(recurso);
+        int energia = percepcao.o_meu_estado.energia;
 
         if (distanciaDestino == 0) {
-            return 18;
+            return energia <= LIMITE_ENERGIA_BAIXA ? 160 : 18;
         }
 
         if (distanciaDestino < distanciaAtual) {
-            return Math.max(4, 16 - distanciaDestino * 4);
+            int base = energia <= LIMITE_ENERGIA_BAIXA ? 90 : 16;
+            return Math.max(4, base - distanciaDestino * 8);
         }
 
-        return 0;
+        return energia <= LIMITE_ENERGIA_BAIXA ? -40 : 0;
     }
 
     private int pontuarCofres(
@@ -1903,10 +2128,12 @@ public class MotorHeuristico {
 
     private static class CandidatoMovimento {
         private final Movimento movimento;
+        private final Coordenada destino;
         private final int pontuacao;
 
-        private CandidatoMovimento(Movimento movimento, int pontuacao) {
+        private CandidatoMovimento(Movimento movimento, Coordenada destino, int pontuacao) {
             this.movimento = movimento;
+            this.destino = destino;
             this.pontuacao = pontuacao;
         }
 

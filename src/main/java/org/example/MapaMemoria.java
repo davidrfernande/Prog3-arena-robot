@@ -21,6 +21,7 @@ public class MapaMemoria {
 
     private final Map<Coordenada, Integer> visitasPorCoordenada = new HashMap<>();
     private final Set<Coordenada> casasObservadas = new HashSet<>();
+    private final Set<Coordenada> posicoesPercorridas = new HashSet<>();
     private final Set<Coordenada> paredesConhecidas = new HashSet<>();
     private final Set<Coordenada> cofresFalhados = new HashSet<>();
     private final Set<Coordenada> cofresAbertos = new HashSet<>();
@@ -30,6 +31,8 @@ public class MapaMemoria {
     private final Deque<String> historicoAcoes = new ArrayDeque<>();
     private Coordenada origemTentativaMovimento;
     private Coordenada destinoTentativaMovimento;
+    private String ultimaAcaoBloqueada;
+    private Coordenada ultimoDestinoBloqueado;
 
     public void atualizar(PerceptionResponse percepcao) {
         if (percepcao == null || percepcao.o_meu_estado == null) {
@@ -39,6 +42,7 @@ public class MapaMemoria {
         Coordenada atual = Coordenada.de(percepcao.o_meu_estado.x, percepcao.o_meu_estado.y);
         aprenderComTentativaAnterior(atual);
 
+        posicoesPercorridas.add(atual);
         visitasPorCoordenada.merge(atual, 1, Integer::sum);
         historicoRecente.addLast(atual);
         while (historicoRecente.size() > LIMITE_HISTORICO_RECENTE) {
@@ -101,6 +105,15 @@ public class MapaMemoria {
 
     public Map<Coordenada, Integer> visitasConhecidas() {
         return Map.copyOf(visitasPorCoordenada);
+    }
+
+    public boolean posicaoJaPercorrida(Coordenada coordenada) {
+        return coordenada != null
+                && (posicoesPercorridas.contains(coordenada) || visitasPorCoordenada.containsKey(coordenada));
+    }
+
+    public Set<Coordenada> posicoesPercorridas() {
+        return Set.copyOf(posicoesPercorridas);
     }
 
     public Set<Coordenada> paredesConhecidas() {
@@ -251,6 +264,14 @@ public class MapaMemoria {
         return tentativasFalhadasPorCofre.getOrDefault(Coordenada.de(cofre.x, cofre.y), 0);
     }
 
+    public boolean movimentoBloqueadoRecentemente(String acao, Coordenada destino) {
+        if (acao == null || destino == null) {
+            return false;
+        }
+
+        return acao.equals(ultimaAcaoBloqueada) || destino.equals(ultimoDestinoBloqueado);
+    }
+
     private void aprenderComTentativaAnterior(Coordenada atual) {
         if (origemTentativaMovimento == null || destinoTentativaMovimento == null) {
             return;
@@ -258,6 +279,8 @@ public class MapaMemoria {
 
         if (atual.equals(origemTentativaMovimento)) {
             int tentativasBloqueadas = bloqueiosSuspeitos.merge(destinoTentativaMovimento, 1, Integer::sum);
+            ultimoDestinoBloqueado = destinoTentativaMovimento;
+            ultimaAcaoBloqueada = historicoAcoes.peekLast();
             if (tentativasBloqueadas >= 2) {
                 paredesConhecidas.add(destinoTentativaMovimento);
                 System.out.println("Movimento bloqueado repetidamente. Nova parede memorizada em ("
@@ -268,6 +291,8 @@ public class MapaMemoria {
             }
         } else {
             bloqueiosSuspeitos.remove(destinoTentativaMovimento);
+            ultimoDestinoBloqueado = null;
+            ultimaAcaoBloqueada = null;
         }
 
         origemTentativaMovimento = null;

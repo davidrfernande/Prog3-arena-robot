@@ -11,6 +11,7 @@ public class AgenteExplorador {
     private static final long LOOP_DELAY_MS = 650L;
     private static final long LOBBY_DELAY_MS = 1_000L;
     private static final long FLOOD_DELAY_MS = 5_500L;
+    private static final double SIMILARIDADE_MINIMA_RAG = 0.18;
 
     private final ArenaClient arenaClient;
     private final MotorHeuristico motorHeuristico;
@@ -97,13 +98,13 @@ public class AgenteExplorador {
                 painelMapaCalor.atualizar(percepcao);
                 mostrarResumo(percepcao);
 
-                VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
                 String acaoCombate = acaoCombatePrioritaria(percepcao);
+                VaultInfo cofreAtual = mapaMemoria.cofreNaPosicaoAtual(percepcao);
                 if (cofreAtual != null
                         && temDesafio(cofreAtual)
                         && !mapaMemoria.cofreNaBlacklist(cofreAtual)
                         && !deveAdiarCofrePorCombate(percepcao)) {
-                    tentarAbrirCofre(cofreAtual);
+                    tentarAbrirCofre(percepcao, cofreAtual);
                 } else if (acaoCombate != null) {
                     enviarAcao(percepcao, acaoCombate);
                 } else {
@@ -139,7 +140,7 @@ public class AgenteExplorador {
         return false;
     }
 
-    private void tentarAbrirCofre(VaultInfo cofre) {
+    private void tentarAbrirCofre(PerceptionResponse percepcao, VaultInfo cofre) {
         if (mapaMemoria.cofreNaBlacklist(cofre)) {
             System.out.println("Cofre excedeu o limite de tentativas. A procurar outro cofre.");
             return;
@@ -151,7 +152,13 @@ public class AgenteExplorador {
             RespostaRAG resposta = motorRAG.responder(cofre.terminal_desafio, cofre.id, tentativa);
             if (resposta == null || resposta.codigo().isBlank()) {
                 System.out.println("Nao foi possivel calcular codigo para o cofre.");
-                mapaMemoria.adicionarCofreFalhado(cofre);
+                falharCofreEFugir(percepcao, cofre);
+                return;
+            }
+
+            if (!respostaRagConfiavel(resposta)) {
+                System.out.println("Resposta RAG com baixa confianca. Cofre colocado na blacklist para evitar penalizacao.");
+                falharCofreEFugir(percepcao, cofre);
                 return;
             }
 
@@ -169,14 +176,41 @@ public class AgenteExplorador {
             System.out.println(respostaUnlock);
             if (!desbloqueioBemSucedido(respostaUnlock)) {
                 System.out.println("Codigo recusado pelo cofre.");
-                mapaMemoria.adicionarCofreFalhado(cofre);
+                falharCofreEFugir(percepcao, cofre);
             } else {
                 mapaMemoria.marcarCofreAberto(cofre);
             }
         } catch (Exception e) {
             System.out.println("Falha ao abrir cofre: " + e.getMessage());
-            mapaMemoria.adicionarCofreFalhado(cofre);
+            falharCofreEFugir(percepcao, cofre);
         }
+    }
+
+    private void falharCofreEFugir(PerceptionResponse percepcao, VaultInfo cofre) {
+        mapaMemoria.adicionarCofreFalhado(cofre);
+        try {
+            String acaoFuga = motorHeuristico.decidirMovimento(percepcao, mapaMemoria, modoBatalhaAtivo(percepcao));
+            if (acaoFuga == null) {
+                System.out.println("Sem movimento de fuga valido apos falha no cofre.");
+                return;
+            }
+
+            System.out.println("A fugir do cofre falhado.");
+            enviarAcao(percepcao, acaoFuga);
+        } catch (Exception e) {
+            System.out.println("Nao foi possivel fugir do cofre falhado neste ciclo: " + e.getMessage());
+        }
+    }
+
+    private boolean respostaRagConfiavel(RespostaRAG resposta) {
+        if (resposta.codigo() == null || resposta.codigo().isBlank()) {
+            return false;
+        }
+
+        boolean extraidaDiretamenteDoManual = resposta.respostaBruta() != null
+                && resposta.respostaBruta().startsWith("Codigo extraido diretamente do manual");
+        double limite = extraidaDiretamenteDoManual ? SIMILARIDADE_MINIMA_RAG * 0.65 : SIMILARIDADE_MINIMA_RAG;
+        return resposta.similaridade() >= limite;
     }
 
     static boolean desbloqueioBemSucedido(String respostaUnlock) {

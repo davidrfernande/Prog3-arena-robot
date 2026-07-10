@@ -7,10 +7,6 @@ public class RespostaRAG {
     private final double similaridade;
     private final int chunksUsados;
 
-    public RespostaRAG(String codigo, String chunkUsado, String respostaBruta) {
-        this(codigo, chunkUsado, respostaBruta, 0.0, 1);
-    }
-
     public RespostaRAG(String codigo, String chunkUsado, String respostaBruta, double similaridade, int chunksUsados) {
         this.codigo = codigo;
         this.chunkUsado = chunkUsado;

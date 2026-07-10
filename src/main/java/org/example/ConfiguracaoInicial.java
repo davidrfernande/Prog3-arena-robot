@@ -40,10 +40,6 @@ public class ConfiguracaoInicial {
         return robotId;
     }
 
-    public String tipoArena() {
-        return tipoArena;
-    }
-
     public boolean modoBatalha() {
         return "Battle Royale".equalsIgnoreCase(tipoArena)
                 || "Batalha".equalsIgnoreCase(tipoArena)

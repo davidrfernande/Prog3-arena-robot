@@ -666,23 +666,6 @@ public class MotorHeuristico {
                 && distancia <= DISTANCIA_INIMIGO_ATACAVEL;
     }
 
-    private InimigoDetectado inimigoMaisProximo(
-            PerceptionResponse percepcao,
-            MapaMemoria memoria,
-            Coordenada atual
-    ) {
-        if (percepcao.outros_robots == null || percepcao.outros_robots.isEmpty()) {
-            return null;
-        }
-
-        return percepcao.outros_robots.entrySet().stream()
-                .filter(entry -> entry.getValue() != null)
-                .map(entry -> criarInimigoDetectado(entry.getKey(), entry.getValue()))
-                .filter(inimigo -> memoria.alvoVisivel(atual, inimigo.posicaoAtual))
-                .min(Comparator.comparingInt(inimigo -> atual.distanciaA(inimigo.posicaoAtual)))
-                .orElse(null);
-    }
-
     private InimigoDetectado criarInimigoDetectado(String id, RobotState estado) {
         Coordenada posicaoAtual = Coordenada.de(estado.x, estado.y);
         Coordenada posicaoAnterior = posicoesAnterioresInimigos.get(id);
@@ -1313,35 +1296,6 @@ public class MotorHeuristico {
         }
 
         return melhorAlvo;
-    }
-
-    private boolean devePriorizarRecursoSobreCofre(
-            PerceptionResponse percepcao,
-            MapaMemoria memoria,
-            Coordenada atual,
-            ArenaObject recurso,
-            VaultInfo cofre
-    ) {
-        if (!deveRecolherRecurso(percepcao, memoria, atual, recurso)) {
-            return false;
-        }
-
-        int energia = percepcao.o_meu_estado.energia;
-        if (cofre == null) {
-            return energia <= LIMITE_ENERGIA_BAIXA;
-        }
-
-        Coordenada coordenadaRecurso = Coordenada.de(recurso.x, recurso.y);
-        Coordenada coordenadaCofre = Coordenada.de(cofre.x, cofre.y);
-        int distanciaRecurso = atual.distanciaA(coordenadaRecurso);
-        int distanciaCofre = atual.distanciaA(coordenadaCofre);
-        if (energia <= LIMITE_ENERGIA_BAIXA) {
-            return distanciaCofre > 1;
-        }
-
-        return energia <= LIMITE_BATERIA_RECOLHER_RECURSO
-                && distanciaRecurso <= 2
-                && distanciaCofre > distanciaRecurso + 2;
     }
 
     private boolean deveRecolherRecurso(
@@ -2135,10 +2089,6 @@ public class MotorHeuristico {
             this.movimento = movimento;
             this.destino = destino;
             this.pontuacao = pontuacao;
-        }
-
-        private int pontuacao() {
-            return pontuacao;
         }
     }
 

@@ -112,20 +112,12 @@ public class MapaMemoria {
                 && (posicoesPercorridas.contains(coordenada) || visitasPorCoordenada.containsKey(coordenada));
     }
 
-    public Set<Coordenada> posicoesPercorridas() {
-        return Set.copyOf(posicoesPercorridas);
-    }
-
     public Set<Coordenada> paredesConhecidas() {
         return Set.copyOf(paredesConhecidas);
     }
 
     public boolean observada(Coordenada coordenada) {
         return casasObservadas.contains(coordenada);
-    }
-
-    public Set<Coordenada> casasObservadas() {
-        return Set.copyOf(casasObservadas);
     }
 
     public boolean visitadaRecentemente(Coordenada coordenada) {
@@ -236,10 +228,6 @@ public class MapaMemoria {
 
     public boolean cofreNaBlacklist(Coordenada coordenada) {
         return cofresFalhados.contains(coordenada);
-    }
-
-    public boolean cofreAberto(VaultInfo cofre) {
-        return cofresAbertos.contains(Coordenada.de(cofre.x, cofre.y));
     }
 
     public boolean cofreAberto(Coordenada coordenada) {
